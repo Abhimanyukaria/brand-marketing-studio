@@ -1,0 +1,68 @@
+{
+  "_example_notice": "Template catalog with 2 placeholder SKUs. Replace with your own SKUs or run: python scripts/shopify_connector.py --action sync-catalog",
+  "total_products": 2,
+  "pricing_bugs_count": 0,
+  "duplicates_count": 0,
+  "pricing_bugs": [],
+  "duplicate_groups": [],
+  "products": [
+    {
+      "id": 1000000000001,
+      "title": "Hero Product A",
+      "handle": "hero-product-a",
+      "product_type": "Core Care",
+      "product_url": "https://example-brand.com/products/hero-product-a",
+      "tags": [
+        "bestseller",
+        "daily-ritual"
+      ],
+      "description": "Flagship everyday care formula crafted with gentle, high-performing botanicals and clean active ingredients for visible daily nourishment without harsh additives.",
+      "variants": [
+        {
+          "id": 2000000000001,
+          "title": "200 ml",
+          "sku": "SKU-001-200",
+          "price": 29.0,
+          "compare_at_price": 39.0,
+          "is_pricing_bug": false
+        },
+        {
+          "id": 2000000000002,
+          "title": "500 ml",
+          "sku": "SKU-001-500",
+          "price": 59.0,
+          "compare_at_price": 79.0,
+          "is_pricing_bug": false
+        }
+      ],
+      "images": [],
+      "is_duplicate_listing": false,
+      "has_pricing_bug": false
+    },
+    {
+      "id": 1000000000002,
+      "title": "Daily Essential B",
+      "handle": "daily-essential-b",
+      "product_type": "Cleanser",
+      "product_url": "https://example-brand.com/products/daily-essential-b",
+      "tags": [
+        "gentle",
+        "sulfate-free"
+      ],
+      "description": "Lightweight daily cleanser designed to cleanse thoroughly without stripping natural moisture. Free from sulphates, parabens, and synthetic dyes.",
+      "variants": [
+        {
+          "id": 2000000000003,
+          "title": "250 ml",
+          "sku": "SKU-002-250",
+          "price": 24.0,
+          "compare_at_price": 30.0,
+          "is_pricing_bug": false
+        }
+      ],
+      "images": [],
+      "is_duplicate_listing": false,
+      "has_pricing_bug": false
+    }
+  ]
+}

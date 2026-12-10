@@ -1,0 +1,26 @@
+{
+  "version": "2.0",
+  "note": "Read-only anomaly thresholds for scripts/red_flag_watch.py. Edit to match your store and channels.",
+  "thresholds": {
+    "shopify": {
+      "max_pricing_bugs": 0,
+      "require_hero_sku_assets": true
+    },
+    "channels": {
+      "flag_failed_scheduled_posts": true,
+      "flag_whatsapp_send_failures": true
+    },
+    "studio_ops": {
+      "approval_waiting_max_hours": 48,
+      "optional_env_keys": [
+        "APIFY_TOKEN",
+        "META_ACCESS_TOKEN",
+        "WHATSAPP_CLOUD_TOKEN"
+      ],
+      "shopify_env_any_of": [
+        "SHOPIFY_ADMIN_TOKEN",
+        "SHOPIFY_CLIENT_ID"
+      ]
+    }
+  }
+}

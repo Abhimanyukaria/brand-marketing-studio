@@ -1,0 +1,41 @@
+{
+  "_doc": "Per-SKU WhatsApp repurchase frequency rules (template). Edit repurchase_days or run scripts/whatsapp_repurchase.py --action set-rule.",
+  "defaults": {
+    "country_code": "1",
+    "repurchase_days": 45,
+    "window_days": 14,
+    "min_days_between_reminders": 14,
+    "scale_by_qty": true,
+    "template_name": "repurchase_reminder_v1",
+    "language_code": "en",
+    "offer_hook": "Time to restock — enjoy free shipping on your next order"
+  },
+  "rules": {
+    "hero-product-a": {
+      "enabled": true,
+      "product_name": "Hero Product A",
+      "product_type": "Core Care",
+      "repurchase_days": 60,
+      "window_days": 14,
+      "min_days_between_reminders": 14,
+      "scale_by_qty": true,
+      "template_name": "repurchase_reminder_v1",
+      "language_code": "en",
+      "offer_hook": "Time to restock — enjoy free shipping on your next order",
+      "product_url": "https://example-brand.com/products/hero-product-a"
+    },
+    "daily-essential-b": {
+      "enabled": true,
+      "product_name": "Daily Essential B",
+      "product_type": "Cleanser",
+      "repurchase_days": 45,
+      "window_days": 14,
+      "min_days_between_reminders": 14,
+      "scale_by_qty": true,
+      "template_name": "repurchase_reminder_v1",
+      "language_code": "en",
+      "offer_hook": "Fresh restock ready with free shipping",
+      "product_url": "https://example-brand.com/products/daily-essential-b"
+    }
+  }
+}

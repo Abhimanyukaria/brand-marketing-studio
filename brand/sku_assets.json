@@ -1,0 +1,21 @@
+{
+  "_doc": "Maps product handles in brand/products.json to local cutouts, studio photos, and ingredient badges. Run engines/assets/build_sku_assets.py inside Docker after adding photos.",
+  "skus": {
+    "hero-product-a": {
+      "asset_dir": "brand/assets/products/hero-product-a",
+      "cutout": "brand/assets/products/hero-product-a/hero_product_a_cutout.png",
+      "studio_photos": [
+        "brand/assets/products/hero-product-a/studio_main.jpg"
+      ],
+      "badges": []
+    },
+    "daily-essential-b": {
+      "asset_dir": "brand/assets/products/daily-essential-b",
+      "cutout": "brand/assets/products/daily-essential-b/daily_essential_b_cutout.png",
+      "studio_photos": [
+        "brand/assets/products/daily-essential-b/studio_main.jpg"
+      ],
+      "badges": []
+    }
+  }
+}

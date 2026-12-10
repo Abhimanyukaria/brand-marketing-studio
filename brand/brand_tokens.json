@@ -1,0 +1,124 @@
+{
+  "brand_name": "Your Brand",
+  "brand_logotype": "[Brand Logotype]",
+  "brand_motto": "Crafted with Pure, High-Performance Essentials",
+  "tagline": "Clean, High-Performance Everyday Essentials",
+  "website": "https://example-brand.com",
+  "instagram": "https://www.instagram.com/your_brand",
+  "phone_whatsapp": "+1 555-010-0000",
+  "currency_symbol": "$",
+  "currency_code": "USD",
+  "free_shipping_threshold": 50,
+  "welcome_coupon": "WELCOME10",
+  "colors": {
+    "logo_seal_dark": "#12100E",
+    "brand_accent_gold": "#D4AF37",
+    "secondary_packaging_warm": "#D9C7A7",
+    "secondary_packaging_mid": "#B89F7D",
+    "secondary_ink_dark": "#4A3A28",
+    "primary_dark": "#1A3C34",
+    "card_surface": "#234E44",
+    "studio_sand_beige": "#E6D2B5",
+    "fresh_highlight": "#7CB342",
+    "storefront_primary": "#2C5E52",
+    "storefront_deep": "#1A3C34",
+    "neutral_dark": "#1C1612",
+    "neutral_light": "#FAF6F0",
+    "storefront_wash": "#F1F5F4",
+    "white": "#FFFFFF",
+    "accent_gold": "#C59B27",
+    "accent_terracotta": "#A85832",
+    "accent_rose": "#D67D78"
+  },
+  "typography": {
+    "packaging_serif_font": "Cormorant Garamond, Playfair Display, Georgia, serif",
+    "heading_font": "Poppins, Montserrat, Helvetica, sans-serif",
+    "body_font": "Poppins, sans-serif",
+    "weights": {
+      "regular": 400,
+      "medium": 500,
+      "semibold": 600,
+      "bold": 700
+    }
+  },
+  "packaging_rules": {
+    "label_material": "Describe your primary label/box finish and color hex here (e.g., matte neutral paper #D9C7A7)",
+    "logo_badge": "Describe your brand logo seal and placement rules (see brand/assets/logo/logo_main.png)",
+    "primary_container": "Describe your hero bottle/jar/box container and cap style",
+    "secondary_box": "Describe any outer carton or gift box design",
+    "strict_rule": "Never replace real product packaging with generic AI-generated bottles or altered labels. Always composite the real product photo or transparent cutout from brand/assets/products/."
+  },
+  "dimensions": {
+    "square": {
+      "width": 1080,
+      "height": 1080,
+      "aspect_ratio": "1:1",
+      "description": "Square social carousel & messaging post format"
+    },
+    "instagram_portrait": {
+      "width": 1080,
+      "height": 1350,
+      "aspect_ratio": "4:5",
+      "description": "Instagram feed portrait format (default)"
+    },
+    "instagram_story": {
+      "width": 1080,
+      "height": 1920,
+      "aspect_ratio": "9:16",
+      "safe_margin_top": 185,
+      "safe_margin_bottom": 390,
+      "description": "Instagram Reels & Story format (safe content band y: 185-1530px)"
+    },
+    "meta_ad_banner": {
+      "width": 1200,
+      "height": 628,
+      "aspect_ratio": "1.91:1",
+      "description": "Meta / Google landscape display ad format"
+    }
+  },
+  "assets": {
+    "logo_main": "brand/assets/logo/logo_main.png",
+    "favicon": "brand/assets/logo/favicon.png",
+    "products_dir": "brand/assets/products",
+    "creatives_dir": "brand/assets/creatives",
+    "contact_sheets_dir": "brand/assets/contact_sheets"
+  },
+  "palettes": {
+    "primary_dark": {
+      "label": "Deep Brand Forest & Metallic Gold (Recommended)",
+      "bg": "#1A3C34",
+      "card": "#234E44",
+      "accent": "#D4AF37",
+      "accent_light": "#F3E5AB",
+      "seal_bg": "#12100E",
+      "text": "#FFFFFF",
+      "text_muted": "#E2EEE7",
+      "danger": "#BE3732",
+      "danger_card": "#3A1614"
+    },
+    "warm_sand": {
+      "label": "Warm Studio Sand & Espresso",
+      "bg": "#E6D2B5",
+      "card": "#12100E",
+      "accent": "#D4AF37",
+      "accent_light": "#F3E5AB",
+      "seal_bg": "#12100E",
+      "text": "#FFFFFF",
+      "text_muted": "#E6D2B5",
+      "danger": "#BE3732",
+      "danger_card": "#3A1614"
+    },
+    "brand_teal": {
+      "label": "Storefront Teal & Pale Mint",
+      "bg": "#1D4D41",
+      "card": "#376B5E",
+      "accent": "#D4AF37",
+      "accent_light": "#F3E5AB",
+      "seal_bg": "#12100E",
+      "text": "#FFFFFF",
+      "text_muted": "#F1F5F4",
+      "danger": "#BE3732",
+      "danger_card": "#3A1614"
+    }
+  }
+}

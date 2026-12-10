@@ -1,0 +1,66 @@
+{
+  "run_id": "demo_pod_hero_product_a",
+  "work_item_id": "WI-0001",
+  "pod": "creative-pod",
+  "focus": "launch",
+  "sku": "hero-product-a",
+  "is_demo": true,
+  "status": "Awaiting-Approval",
+  "current_gate": "G2",
+  "created_at": "2026-01-15T10:00:00+00:00",
+  "updated_at": "2026-01-15T11:05:00+00:00",
+  "steps": [
+    {
+      "step": "01_ai_creative_strategist",
+      "agent": "ai_creative_strategist",
+      "version": 1,
+      "status": "Approved",
+      "confidence": 5,
+      "thinking_path": "agents/01_ai_creative_strategist_v1/thinking.md",
+      "deliverables": ["creative_blueprint.md"],
+      "summary": "Customer win-point angle ('Clean daily care without heavy residue') mapped to 10-Lever Exploit dark-botanical palette."
+    },
+    {
+      "step": "02_copywriter",
+      "agent": "copywriter",
+      "version": 1,
+      "status": "Approved",
+      "confidence": 5,
+      "thinking_path": "agents/02_copywriter_v1/thinking.md",
+      "deliverables": ["copy_package.md"],
+      "summary": "IG2 problem-solution hook + 4-word callouts; passed humanizer audit at 43/50 and brand/COMPLIANCE.md."
+    },
+    {
+      "step": "03_graphic_designer",
+      "agent": "graphic_designer",
+      "version": 2,
+      "status": "Completed",
+      "confidence": 5,
+      "thinking_path": "agents/03_graphic_designer_v2/thinking.md",
+      "deliverables": ["handoff/design_handoff.md"],
+      "summary": "Surgical v2 spec: enlarged product focal area + tightened headline to 3 words; untouched steps remained Approved."
+    },
+    {
+      "step": "04_video_maker",
+      "agent": "video_maker",
+      "version": 1,
+      "status": "Approved",
+      "confidence": 4,
+      "thinking_path": "agents/04_video_maker_v1/thinking.md",
+      "deliverables": ["handoff/shot_list.md"],
+      "summary": "9:16 Reels beat sheet + safe-zone spec (y: 185-1530px) ready for video-creator / video-effects render."
+    },
+    {
+      "step": "05_brand_critic",
+      "agent": "brand_critic",
+      "version": 2,
+      "status": "Passed",
+      "confidence": 5,
+      "thinking_path": "agents/05_brand_critic_v2/thinking.md",
+      "deliverables": ["critic_scorecard.md"],
+      "summary": "BLIND REVIEW PASS (4.7/5): Zero packaging distortion, crisp focal hierarchy, compliant copy, safe-zone verified."
+    }
+  ],
+  "handoff_dir": "outputs/demo_pod_hero_product_a/handoff",
+  "diff_previews": []
+}

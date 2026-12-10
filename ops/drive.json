@@ -1,0 +1,17 @@
+{
+  "_comment": "Optional Google Drive Studio HQ allowlist. Leave blank for 100% local-first usage. Populate via studio-hq-sync only if you opt into Google Drive syncing.",
+  "folder_name": "",
+  "folder_id": "",
+  "folder_url": "",
+  "allowed_ids": [],
+  "tracker_sheet": {
+    "spreadsheet_id": "",
+    "url": ""
+  },
+  "books": {
+    "01_strategy_pod": { "doc_id": "", "url": "" },
+    "02_creative_pod": { "doc_id": "", "url": "" },
+    "03_execution_pod": { "doc_id": "", "url": "" },
+    "04_red_flag_watch": { "doc_id": "", "url": "" }
+  }
+}

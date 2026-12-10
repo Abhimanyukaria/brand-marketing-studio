@@ -1,0 +1,276 @@
+{
+  "version": "2.0-generic",
+  "note": "26 Spoken + On-Screen Reel Hook Formulas adapted from Jakeschincariol/instagram-agent-skill & sergebulaev/instagram-skills (MIT; see THIRD_PARTY_NOTICES.md), mapped to canonical IG1-IG10 categories.",
+  "rules": [
+    "Write the spoken line and the on-screen line separately. On-screen text is <= 6 words, read in 1 second before audio is unmuted.",
+    "Zero setup or greetings. Start at second 6 of a normal script.",
+    "Use concrete brand specifics (real ingredients/materials from brand/products.json, days/weeks, ml/g/oz, or exact currency amounts) — never vague adjectives.",
+    "Keep on-screen text strictly inside the Instagram Reels safe zone (y: 185-1530px on 1080x1920).",
+    "Enforce brand/COMPLIANCE.md: never make unsubstantiated cure, guaranteed outcome, or '100% chemical-free' claims."
+  ],
+  "hooks": [
+    {
+      "id": 1,
+      "ig_code": "IG4",
+      "name": "Cost Confession",
+      "template": "{Specific amount/effort} is what {one common mistake} cost me.",
+      "example": "$180 on cluttered shelves is what ignoring my daily routine cost me.",
+      "on_screen": "$180 ROUTINE MISTAKE",
+      "best_for": "Trust, fast. Viewers finish videos that open with a relatable real cost.",
+      "match": "(?:₹|rs\\.?|\\$|€|£)\\s?\\d[\\d,]*\\s+(?:is|was) what\\b|\\bcost (?:me|us|my)\\b|\\bwasted\\b[^.!?]{0,25}(?:₹|rs\\.?|\\$|€|£)\\s?\\d"
+    },
+    {
+      "id": 2,
+      "ig_code": "IG2",
+      "name": "Negative Command",
+      "template": "Stop {common frustrating habit}. Do {better brand ritual} instead.",
+      "example": "Stop layering three heavy formulas before bed. Use one lightweight formula for 60 seconds instead.",
+      "on_screen": "STOP LAYERING 3 STEPS",
+      "best_for": "Saves and shares. The imperative stops the scroll immediately.",
+      "match": "^\\s*(?:stop|quit|never|don'?t|dont)\\b[^.!?]{0,40}\\b(?:oiling|washing|using|putting|applying|buying|doing|scrubbing|layering)?\\b"
+    },
+    {
+      "id": 3,
+      "ig_code": "IG2",
+      "name": "Nobody Tells You",
+      "template": "Nobody tells you that {uncomfortable truth about category issue}.",
+      "example": "Nobody tells you that harsh cleansers are why your routine feels dry an hour later.",
+      "on_screen": "WHY YOUR ROUTINE FEELS DRY",
+      "best_for": "Cold discovery audiences. Positions Your Brand as the honest expert.",
+      "match": "\\b(?:nobody|no one|nobody ever)\\s+(?:ever\\s+)?(?:tells|told|talks|says|mentions)\\b|\\bwhat (?:nobody|no one) (?:tells|says)\\b"
+    },
+    {
+      "id": 4,
+      "ig_code": "IG1",
+      "name": "The Replacement",
+      "template": "This {single product/pack} replaced {3-4 cluttered steps} in my routine.",
+      "example": "This one bottle of Hero Product A replaced three separate steps on my counter.",
+      "on_screen": "3 STEPS -> 1 BOTTLE",
+      "best_for": "Product demos & bottle showcase Reels.",
+      "match": "\\breplaced?\\b|\\binstead of (?:buying|using|spending)\\b"
+    },
+    {
+      "id": 5,
+      "ig_code": "IG8",
+      "name": "Time Collapse",
+      "template": "{Routine} used to take me {long time}. Now it takes {short time}.",
+      "example": "My morning prep used to take me 25 minutes. Now it takes 4 minutes.",
+      "on_screen": "25 MIN -> 4 MIN ROUTINE",
+      "best_for": "Process & routine Reels where ease of use is the payoff.",
+      "match": "\\bused to take\\b|\\bnow (?:it )?(?:only )?takes?\\b|\\btakes? (?:me )?\\d+\\s*(?:sec|second|min|minute|hour|hr)"
+    },
+    {
+      "id": 6,
+      "ig_code": "IG1",
+      "name": "The Receipt / N-Day Log",
+      "template": "I switched to {Brand ritual} for {N days/weeks}. Here is what actually changed.",
+      "example": "I switched to Hero Product A for 28 days. Here is what actually changed in my routine.",
+      "on_screen": "28 DAYS. REAL LOG.",
+      "best_for": "Texture journal & routine-tracking Reels.",
+      "match": "\\bi\\s+\\w+(?:ed)?\\s+[^.!?]{0,35}\\bfor\\s+\\d+\\s+(?:days?|weeks?|months?)\\b|\\bhere (?:are|is) what\\b"
+    },
+    {
+      "id": 7,
+      "ig_code": "IG7",
+      "name": "Wrong Way, Right Way",
+      "template": "You are {applying/using thing} wrong, and it is not your fault. {The fix}.",
+      "example": "You are rinsing Daily Essential B too fast, and it is not your fault. Lather gently for 20 seconds first.",
+      "on_screen": "RINSING TOO FAST?",
+      "best_for": "Educational high-save Reels.",
+      "match": "\\b(?:big(?:gest)?|common|the) mistake\\b|\\byou'?(?:re| are) (?:doing|using|washing|applying|rinsing)\\b[^.!?]*\\bwrong\\b"
+    },
+    {
+      "id": 8,
+      "ig_code": "IG4",
+      "name": "Formulator / Behind-the-Label Leak",
+      "template": "After {formulating/testing} dozens of blends, here is what commercial labels hide.",
+      "example": "Read the back of most daily essentials: cheap synthetic fillers first, active ingredients last.",
+      "on_screen": "READ THE BACK LABEL",
+      "best_for": "Ingredient authority & label close-up Reels.",
+      "match": "\\bread the (?:back|label|ingredients)\\b|\\bwhat (?:labels|brands) never\\b|\\bhidden on the label\\b"
+    },
+    {
+      "id": 9,
+      "ig_code": "IG8",
+      "name": "The Steal (Routine Blueprint)",
+      "template": "Steal this {N-step ritual} if {specific daily issue} flares up every season.",
+      "example": "Steal this 2-step evening reset if dry weather leaves your routine feeling tight.",
+      "on_screen": "STEAL THIS 2-STEP RESET",
+      "best_for": "Maximum Save rate — viewers screenshot the final routine card.",
+      "match": "^\\s*steal\\b|\\bsteal (?:this|these|my)\\b|^\\s*(?:here'?s|this is) (?:the|my) exact\\b"
+    },
+    {
+      "id": 10,
+      "ig_code": "IG3",
+      "name": "If This, Then Watch",
+      "template": "If {specific symptom}, the next {N seconds} will save your {routine/week}.",
+      "example": "If your formula pills or feels sticky two minutes later, the next 20 seconds explain why.",
+      "on_screen": "STILL FEELS STICKY?",
+      "best_for": "High-intent viewer qualification for CTWA & Website ads.",
+      "match": "^\\s*if (?:you|your|my|they)\\b"
+    },
+    {
+      "id": 11,
+      "ig_code": "IG5",
+      "name": "Numbered With A Favourite",
+      "template": "{N} {ingredients/habits} for {goal}. Number {k} does 80% of the work.",
+      "example": "4 clean actives inside Hero Product A. Number 3 is the one doing the heavy lifting.",
+      "on_screen": "4 ACTIVES. #3 IS THE KEY.",
+      "best_for": "Ingredient showcase Reels & retention past the midpoint.",
+      "match": "^\\s*(?:here are\\s+)?\\d+\\s+\\w+|\\bnumber \\d+\\b|\\b(?:three|four|five|six|seven)\\s+\\w+\\s+(?:herbs|ingredients|actives|steps|habits|things)\\b"
+    },
+    {
+      "id": 12,
+      "ig_code": "IG7",
+      "name": "The Buyer Objection",
+      "template": "\"{Exact customer objection}.\" Fair question — here is why.",
+      "example": "\"Why doesn't Daily Essential B create huge clouds of foam?\" Because we left out harsh sulphates.",
+      "on_screen": "\"WHY LESS FOAM?\"",
+      "best_for": "Overcoming skepticism in paid ads and organic FAQ Reels.",
+      "match": "^\\s*[\\\"“'][^\\\"”']{5,120}[\\\"”'][,.]?\\s*(?:fine|fair|ok|okay|sure|right|here|because)"
+    },
+    {
+      "id": 13,
+      "ig_code": "IG6",
+      "name": "Before And After, On Screen",
+      "template": "{Show the before texture}. {Show the after texture}. {One sentence on the single switch}.",
+      "example": "This was my dry, rushed routine last month. This is 3 weeks after simplifying to Hero Product A.",
+      "on_screen": "RUSHED -> SIMPLIFIED",
+      "best_for": "Visual proof Reels & Trend Reversal MP4s.",
+      "match": "\\b(?:this|that) was\\b[^.!?]*[.!?]\\s*(?:this|that) is\\b|\\bbefore\\b[^.!?]*\\bafter\\b"
+    },
+    {
+      "id": 14,
+      "ig_code": "IG3",
+      "name": "The Specific Callout",
+      "template": "For anyone dealing with {specific climate/routine challenge}: stop ignoring this.",
+      "example": "Busy commuters dealing with midday dryness: your morning step isn't the only factor.",
+      "on_screen": "MIDDAY DRYNESS FIX",
+      "best_for": "Persona targeting and DM shares.",
+      "match": "^\\s*(?:every|all|any)\\s+\\w+|^\\s*for (?:anyone|women|men|people|everyone|parents)\\b|^\\s*(?:attention|listen up)\\b"
+    },
+    {
+      "id": 15,
+      "ig_code": "IG4",
+      "name": "The Trial Record",
+      "template": "My first {N} {products/attempts} made {issue} worse. Here is what changed.",
+      "example": "My first 4 bottles left residue behind. Switching to a clean lightweight blend changed my routine.",
+      "on_screen": "4 BOTTLES FAILED FIRST",
+      "best_for": "Relatable storytelling & comment engagement.",
+      "match": "\\bmy first\\s+\\d+\\b|\\bfirst\\s+\\d+\\s+(?:bottles?|formulas?|products?|attempts|months?)\\b"
+    },
+    {
+      "id": 16,
+      "ig_code": "IG3",
+      "name": "The Verbatim DM Question",
+      "template": "\"{Question exactly as asked in DMs/messages}\" — we get this question every single day.",
+      "example": "\"Can I pair Hero Product A with Daily Essential B?\" We get this question every day.",
+      "on_screen": "OUR #1 CUSTOMER QUESTION",
+      "best_for": "CTWA / Messaging ad hooks and community Q&A Reels.",
+      "match": "^\\s*[\\\"“']?(?:how|what|what'?s|why|when|where|who|which|can|should|do|does|did|is|are)\\b[^?]{3,110}\\?"
+    },
+    {
+      "id": 17,
+      "ig_code": "IG7",
+      "name": "Head To Head",
+      "template": "{Option A} versus {Option B}. Which one actually fits {goal}?",
+      "example": "Hero Product A versus Daily Essential B. Which one belongs first in your routine?",
+      "on_screen": "PRODUCT A vs PRODUCT B",
+      "best_for": "Multi-SKU comparison Reels and comment debates.",
+      "match": "\\b(?:vs\\.?|versus)\\b|\\bdifferences? between\\b"
+    },
+    {
+      "id": 18,
+      "ig_code": "IG9",
+      "name": "Cold Open Texture Demo",
+      "template": "Watch what happens when you {apply/pour/mix} {product/texture}.",
+      "example": "Watch how quickly two drops of Hero Product A absorb on the back of your hand.",
+      "on_screen": "WATCH THE ABSORPTION",
+      "best_for": "Sensory macro Reels & ASMR pours.",
+      "match": "^\\s*watch (?:what|this|the|how)\\b|^\\s*(?:let me|lemme) show you\\b"
+    },
+    {
+      "id": 19,
+      "ig_code": "IG8",
+      "name": "Seasonal Window",
+      "template": "Before {season/weather shift} hits your {routine/needs}, adjust this once a week.",
+      "example": "Before dry winter air hits your skin barrier, swap in a richer evening step.",
+      "on_screen": "BEFORE WINTER DRYNESS HITS",
+      "best_for": "Seasonal urgency without fake countdowns.",
+      "match": "\\bbefore (?:winter|summer|spring|autumn|humid|holiday|travel|you)\\b"
+    },
+    {
+      "id": 20,
+      "ig_code": "IG2",
+      "name": "Permission (Remove the Blocker)",
+      "template": "You do not need a {10-step routine}. You need {2 honest steps}.",
+      "example": "You do not need a 7-step shelf. You need one gentle cleanser and one targeted essential.",
+      "on_screen": "SKIP THE 7-STEP SHELF",
+      "best_for": "High save rate — relieves overwhelm for busy buyers.",
+      "match": "\\byou (?:do not|don'?t|dont) need\\b|\\bstop (?:trying to|worrying about|buying)\\b"
+    },
+    {
+      "id": 21,
+      "ig_code": "IG9",
+      "name": "Mid-Scene Start",
+      "template": "...and that is when I noticed {the turning point}.",
+      "example": "...and that is when I realized one 200ml bottle had lasted me two full months.",
+      "on_screen": "ONE BOTTLE = 2 MONTHS",
+      "best_for": "Customer testimonial & story Reels.",
+      "match": "^\\s*(?:\\.\\.\\.|…)|^\\s*(?:and (?:that'?s|that is|then) when|so (?:she|he|i) (?:noticed|saw|said))\\b"
+    },
+    {
+      "id": 22,
+      "ig_code": "IG2",
+      "name": "Contrarian Flip",
+      "template": "More {foam/fragrance/steps} means less {actual benefit}.",
+      "example": "More fragrance in your daily cleanser usually means more irritation for sensitive routines.",
+      "on_screen": "MORE SCENT != BETTER CARE",
+      "best_for": "Myth-busting Reels and shareable truths.",
+      "match": "\\bmore\\s+\\w+\\s+means\\s+less\\b|\\bis\\s+(?:wrong|overrated|underrated|making it worse)\\b"
+    },
+    {
+      "id": 23,
+      "ig_code": "IG1",
+      "name": "The Specific Ratio / Fact",
+      "template": "{N} out of {M} {people/routines} miss this one essential step.",
+      "example": "9 out of 10 routines overload on harsh actives and skip gentle recovery completely.",
+      "on_screen": "9 IN 10 SKIP THIS STEP",
+      "best_for": "Shares & sends in DMs.",
+      "match": "^\\s*\\d[\\d,.]*\\s?%|\\b\\d+\\s+out of\\s+\\d+\\b|\\b\\d[\\d,.]*\\s?%\\s+of\\b"
+    },
+    {
+      "id": 24,
+      "ig_code": "IG9",
+      "name": "The Signature Bottle Reveal",
+      "template": "This is {Brand SKU}, and it fixes the one thing {category} gets wrong.",
+      "example": "This is Hero Product A, and it absorbs cleanly without leaving heavy residue behind.",
+      "on_screen": "ZERO HEAVY RESIDUE",
+      "best_for": "Studio product hero Reels (`reel_simple.py` & Gemini Video).",
+      "match": "^\\s*(?:so,?\\s+)?(?:this|these|here) (?:is|are)\\s+(?:the\\s+|our\\s+|brand\\s+)?\\w+"
+    },
+    {
+      "id": 25,
+      "ig_code": "IG6",
+      "name": "Customer Story Proof",
+      "template": "One customer from {city} messaged us after {time}: \"{short quote}\".",
+      "example": "A buyer messaged us after 3 weeks with Hero Product A: her morning routine finally feels effortless.",
+      "on_screen": "3 WEEKS LATER...",
+      "best_for": "Social proof Reels grounded in real `brand/reviews.md` quotes.",
+      "match": "\\b(?:one|a) (?:customer|buyer|client|review|message) (?:from|in|who|shared)\\b"
+    },
+    {
+      "id": 26,
+      "ig_code": "IG10",
+      "name": "The Direct Answer",
+      "template": "The simplest way to {improve daily habit} is {specific ritual}.",
+      "example": "The simplest way to simplify your wash-and-care routine is this 2-minute evening pairing.",
+      "on_screen": "THE 2-MINUTE RESET",
+      "best_for": "Clean, direct 15-second AI or human explainer Reels.",
+      "match": "^\\s*(?:the\\s+)?(?:fastest|quickest|best|simplest|easiest|only|#1|most important)\\s+way to\\b"
+    }
+  ],
+  "classify_order": [
+    1, 23, 5, 4, 3, 15, 20, 7, 9, 26, 25, 24, 18, 17, 8, 6, 16, 12, 10, 2, 13, 19, 21, 22, 11, 14
+  ]
+}

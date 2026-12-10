@@ -1,0 +1,47 @@
+{
+  "headline": "PRODUCT TITLE",
+  "subhead": "Clean Formula   •   Gentle Daily Care",
+  "callouts": [
+    { "title": "ACTIVE 1", "benefit": "Targeted Daily Support" },
+    { "title": "ACTIVE 2", "benefit": "Softens & Conditions" },
+    { "title": "ACTIVE 3", "benefit": "Calms & Balances" },
+    { "title": "ACTIVE 4", "benefit": "Locks Moisture" }
+  ],
+  "cta": "SULPHATE FREE   •   PARABEN FREE",
+  "mistake_kicker": "THE #1 ROUTINE MISTAKE",
+  "mistake_headline": "Harsh Fillers vs. Clean Actives",
+  "mistake_left_title": "REGULAR PRODUCTS",
+  "mistake_left": [
+    "Harsh Sulphate Foam",
+    "Strips Natural Moisture",
+    "Heavy Sticky Residue",
+    "Synthetic Fragrance"
+  ],
+  "mistake_right_title": "THIS FORMULA",
+  "mistake_right": [
+    "Pure Plant Extracts",
+    "Gentle Daily Cleanse",
+    "Zero Sulphates & Parabens",
+    "Light Clean Finish"
+  ],
+  "ritual_kicker": "SIGNATURE CARE RITUAL",
+  "ritual_title_1": "3-Step Care",
+  "ritual_title_2": "in Simple Steps",
+  "ritual_steps": [
+    { "title": "1. SHAKE WELL", "line": "Pure actives blend evenly." },
+    { "title": "2. APPLY GENTLY", "line": "Use a small measured amount." },
+    { "title": "3. RINSE OR SET", "line": "Clean comfort every single day." }
+  ],
+  "reel_hook_title": "WHAT'S INSIDE YOUR DAILY STEP?",
+  "reel_hook_sub": "Clean Actives  •  Zero Sulphates",
+  "reel_mistakes": [
+    { "title": "Harsh Sulphate Foam", "desc": "Strips natural protective barrier" },
+    { "title": "Synthetic Fragrance", "desc": "Triggers dryness & sensitivity" },
+    { "title": "Heavy Mineral Oil", "desc": "Coats surface without nourishment" }
+  ],
+  "reel_fix_line": "THE FIX: 4 Clean Daily Actives",
+  "reel_ritual_kicker": "DAILY CARE RITUAL",
+  "reel_ritual_headline": "Pure Care in 3 Simple Steps",
+  "reel_cta_sub": "200ml   •   500ml",
+  "reel_cta_button": "SHOP TODAY"
+}

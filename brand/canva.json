@@ -1,0 +1,18 @@
+{
+  "canva_folder_id": "YOUR_CANVA_FOLDER_ID",
+  "canva_folder_url": "https://www.canva.com/folder/YOUR_CANVA_FOLDER_ID",
+  "subfolders": {
+    "starter_templates": {
+      "id": "YOUR_STARTER_TEMPLATES_FOLDER_ID",
+      "url": "https://www.canva.com/folder/YOUR_STARTER_TEMPLATES_FOLDER_ID"
+    }
+  },
+  "uploaded_assets": [
+    {
+      "id": "EXAMPLE_MEDIA_ID_LOGO",
+      "name": "Your Brand Logo (Example)",
+      "local_source": "brand/assets/logo/logo_main.png"
+    }
+  ],
+  "starter_designs": []
+}

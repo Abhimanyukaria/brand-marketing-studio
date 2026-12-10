@@ -1,0 +1,7 @@
+{
+  "name": "Brand Marketing Studio (Isolated Volume)",
+  "image": "brand-studio-devcontainer:latest",
+  "workspaceMount": "source=brand_marketing_workspace,target=/workspace,type=volume",
+  "workspaceFolder": "/workspace",
+  "remoteUser": "root"
+}

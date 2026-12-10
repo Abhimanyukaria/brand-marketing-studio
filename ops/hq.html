@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Your Brand — Studio HQ</title>
+<style>
+  :root {
+    --ivory: #FAF6F0; --oat: #F5EDE0; --sand: #EADBC6; --kraft: #D9C7A7;
+    --primary: #1A3C34; --primary-hover: #234E44; --espresso: #12100E; --accent: #D4AF37;
+    --ink: #231811; --muted: #6A5949;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: 'Inter', 'Poppins', 'Segoe UI', sans-serif; background: var(--ivory); color: var(--ink); }
+  header { background: var(--primary); color: #fff; padding: 18px 28px; border-bottom: 3px solid var(--accent); }
+  .brand-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+  .brand-title { font-family: Georgia, serif; font-size: 26px; letter-spacing: .3px; margin: 0; color: var(--accent); }
+  .sub { font-size: 12px; color: #E6D2B5; }
+  .drive-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }
+  .drive-btn { text-decoration: none; font-size: 12px; padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,.1); color: #fff; border: 1px solid rgba(212,175,55,.45); }
+  .drive-btn.primary { background: var(--accent); color: var(--espresso); font-weight: 600; }
+  .stats-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; padding: 16px 28px; background: var(--oat); border-bottom: 1px solid var(--sand); }
+  .stat { background: #fff; border: 1px solid var(--sand); border-radius: 10px; padding: 10px 14px; }
+  .stat .num { font-size: 22px; font-weight: 700; color: var(--primary); }
+  .stat .lbl { font-size: 12px; color: var(--muted); }
+  nav.tabs { display: flex; gap: 8px; padding: 12px 28px; background: #fff; border-bottom: 1px solid var(--sand); flex-wrap: wrap; }
+  nav.tabs button { border: 1px solid var(--kraft); background: var(--ivory); color: var(--ink); padding: 8px 16px; border-radius: 8px; cursor: pointer; font-weight: 600; }
+  nav.tabs button.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+  main { padding: 20px 28px; max-width: 1320px; margin: 0 auto; }
+  .tab-panel { display: none; } .tab-panel.active { display: block; }
+  .rf-banner { background: #FFF5F5; border: 1px solid #E57373; border-left: 5px solid #C62828; border-radius: 10px; padding: 14px 18px; margin-bottom: 18px; }
+  .rf-row { padding: 6px 0; border-bottom: 1px dashed #F3C2C2; } .rf-row:last-child { border-bottom: none; }
+  .card { background: #fff; border: 1px solid var(--sand); border-radius: 14px; padding: 18px; margin-bottom: 18px; box-shadow: 0 2px 8px rgba(18,16,14,.04); }
+  .card-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .pill { display: inline-block; font-size: 11px; padding: 3px 9px; border-radius: 999px; background: var(--oat); color: var(--ink); border: 1px solid var(--kraft); }
+  .pill-dark { background: var(--primary); color: #fff; border-color: var(--primary); }
+  .pill-gold { background: #FFF8E1; color: #7A5432; border-color: var(--accent); font-weight: 600; }
+  .tag { font-size: 11px; background: #eee; padding: 2px 7px; border-radius: 6px; margin-left: 6px; }
+  .why-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; background: var(--ivory); padding: 10px 14px; border-radius: 8px; font-size: 13px; margin: 10px 0; }
+  .thumb-strip { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-start; margin: 12px 0; }
+  .thumb-card { display: flex; flex-direction: column; width: 170px; text-decoration: none; color: var(--ink); background: var(--ivory); border: 1px solid var(--sand); border-radius: 10px; overflow: hidden; font-size: 11px; }
+  .thumb-card.thumb-wide { width: 390px; }
+  .thumb-card img, .thumb-card video { width: 100%; height: 190px; object-fit: contain; background: #1A3C34; }
+  .thumb-card.thumb-wide img { background: #FAF6F0; }
+  .thumb-card span { padding: 6px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .file-pill { display: inline-block; padding: 5px 10px; border-radius: 8px; background: var(--oat); color: var(--primary); text-decoration: none; font-size: 12px; border: 1px solid var(--kraft); margin: 2px; }
+  .fb-form { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--sand); }
+  .form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; margin-bottom: 8px; }
+  .form-row label { display: flex; flex-direction: column; font-size: 11px; color: var(--muted); gap: 4px; }
+  select, input[type=text], textarea { padding: 8px; border: 1px solid var(--kraft); border-radius: 8px; font-family: inherit; font-size: 13px; background: #fff; }
+  textarea { width: 100%; }
+  .form-actions { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
+  .btn-primary { background: var(--primary); color: #fff; border: none; padding: 9px 18px; border-radius: 8px; font-weight: 600; cursor: pointer; }
+  .btn-primary:hover { background: var(--primary-hover); }
+  .step-box { border: 1px solid var(--sand); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; background: var(--ivory); }
+  .step-box summary { display: flex; justify-content: space-between; cursor: pointer; font-size: 13px; }
+  pre.thinking, pre.doc-pre { background: #1A1715; color: #F5EDE0; padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 12px; white-space: pre-wrap; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--sand); }
+  th { background: var(--oat); }
+  .muted { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand-row">
+    <div>
+      <h1 class="brand-title">Your Brand · Studio HQ</h1>
+      <div class="sub">3-Pod AI Marketing Studio (Strategy → Creative → Execution) · Live Mode: <span id="modeBadge">Checking…</span></div>
+    </div>
+    <div class="sub">Last built: 2026-12-10T20:07:53+00:00</div>
+  </div>
+  <div class="drive-bar"><a class="drive-btn primary" href="../docs/orchestration_map.html" target="_blank">🗺️ 3-Pod Orchestration Map</a><span class="muted" style="color:#E6D2B5">Local-first mode (Google Drive Studio HQ sync is optional — see studio-hq-sync)</span></div>
+</header>
+
+<section class="stats-bar">
+  <div class="stat"><div class="num">1</div><div class="lbl">Pending Approvals / Iterations</div></div>
+  <div class="stat"><div class="num">0</div><div class="lbl">Open Red Flags</div></div>
+  <div class="stat"><div class="num">2</div><div class="lbl">Active Pipeline Items</div></div>
+  <div class="stat"><div class="num">1</div><div class="lbl">Tracked Pod Runs</div></div>
+</section>
+
+<nav class="tabs">
+  <button class="active" onclick="showTab('inbox', this)">1. Inbox &amp; Iterations (1)</button>
+  <button onclick="showTab('monitor', this)">2. Live Pod Monitor (1)</button>
+  <button onclick="showTab('backlog', this)">3. Pipeline Backlog (2)</button>
+  <button onclick="showTab('brain', this)">4. Brand Brain &amp; Learnings</button>
+</nav>
+
+<main>
+  
+
+  <section id="tab-inbox" class="tab-panel active">
+    <h2>Approvals &amp; Surgical <code>@Agent</code> Iterations</h2>
+    
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <span class="pill">APR-0001</span>
+              <span class="pill pill-dark">creative-pod · Gate G2</span>
+              <span class="pill pill-gold">Tier T2 · Hat: Graphic Designer</span>
+            </div>
+            <span class="pill">WI-0001</span>
+          </div>
+          <h3>Demo Creative Pod v2 Carousel + Surgical Visual Diff for Hero Product A</h3>
+          <div class="why-grid">
+            <div><strong>WHY:</strong> Grounded in top customer win point (&#x27;lightweight daily care without residue&#x27;) + blind Brand Critic score 4.7/5</div>
+            <div><strong>HOW:</strong> Surgical v2 iteration enlarged product cutout 14% and tightened Slide 1 callouts to 3 words while preserving approved copy</div>
+          </div>
+          <div class="thumb-strip"><a class="file-pill" href="../outputs/demo_pod_hero_product_a/creative_blueprint.md" target="_blank">creative_blueprint.md</a><a class="file-pill" href="../outputs/demo_pod_hero_product_a/copy_package.md" target="_blank">copy_package.md</a><a class="file-pill" href="../outputs/demo_pod_hero_product_a/critic_scorecard.md" target="_blank">critic_scorecard.md</a><a class="file-pill" href="../outputs/demo_pod_hero_product_a/handoff/design_handoff.md" target="_blank">design_handoff.md</a></div>
+          <form class="fb-form" onsubmit="return submitFeedback(event, this)">
+            <input type="hidden" name="work_item" value="WI-0001"/>
+            <input type="hidden" name="approval_id" value="APR-0001"/>
+            <div class="form-row">
+              <label>Decision
+                <select name="action">
+                  <option value="Approve">✅ Approve</option>
+                  <option value="Iterate" selected>🔄 Iterate (Manual Tweak)</option>
+                  <option value="Hold">⏸️ Hold</option>
+                  <option value="Kill">❌ Kill</option>
+                </select>
+              </label>
+              <label>Route To (@Agent)
+                <select name="target_agent">
+                  <option value="auto">Auto (AI Creative Strategist)</option>
+                  <option value="graphic_designer">@Graphic Designer</option>
+                  <option value="video_maker">@Video Maker</option>
+                  <option value="copywriter">@Copywriter</option>
+                  <option value="ai_creative_strategist">@AI Creative Strategist</option>
+                  <option value="media_planner">@Media Planner</option>
+                  <option value="website_cro_ops">@Website CRO Ops</option>
+                  <option value="performance_analyst">@Performance Analyst</option>
+                </select>
+              </label>
+              <label>Rule Scope
+                <select name="scope">
+                  <option value="contextual">This Ticket Only (Contextual)</option>
+                  <option value="pinned">📌 Pin as Permanent Rule</option>
+                </select>
+              </label>
+              <label>Slide / Time Pin
+                <input type="text" name="pin_ref" placeholder="e.g. Slide 2 or 00:08"/>
+              </label>
+            </div>
+            <textarea name="comment" rows="2" placeholder="Write surgical feedback or approval note here..." required></textarea>
+            <div class="form-actions">
+              <button type="submit" class="btn-primary">Save Decision / Feedback</button>
+              <span class="fb-status"></span>
+            </div>
+          </form>
+        </article>
+        
+    <div class="card">
+      <h3>Submitted Feedback Queue (<code>ops/feedback_queue.jsonl</code>)</h3>
+      <ul><li><code>FB-0001</code> [Iterate → <strong>@graphic_designer</strong> · contextual] on <code>WI-0001</code> (Slide 1): Demo feedback: enlarge product cutout slightly and make headline tighter (3-4 words). <span class="pill">Applied</span></li></ul>
+      <div id="offlineQueueBox" style="display:none">
+        <p class="muted">Offline <code>file://</code> mode detected — copy or download queued JSON and say <code>apply feedback</code> in chat:</p>
+        <button class="btn-primary" onclick="downloadOfflineQueue()">Download Offline Feedback JSON</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-monitor" class="tab-panel">
+    <h2>Glass-Box Pod Run Monitor (Inspect <code>thinking.md</code>, Deliverables &amp; <code>v1 ↔ v2</code> Diffs)</h2>
+    
+        <article class="card">
+          <div class="card-head">
+            <h3>WI-0001 · demo_pod_hero_product_a</h3>
+            <div><span class="pill pill-dark">creative-pod</span> <span class="pill">launch</span> <span class="pill pill-gold">Awaiting-Approval</span></div>
+          </div>
+          <div class="steps-list">
+            <details class="step-box">
+              <summary>
+                <span><strong>01_ai_creative_strategist</strong> · <code>v1</code></span>
+                <span><span class="pill">Approved</span> Conf: 5/5</span>
+              </summary>
+              <p>Customer win-point angle (&#x27;Clean daily care without heavy residue&#x27;) mapped to 10-Lever Exploit dark-botanical palette.</p>
+              <div class="file-row"><a class="file-pill" href="../outputs/demo_pod_hero_product_a/creative_blueprint.md" target="_blank">creative_blueprint.md</a></div>
+              <pre class="thinking"># Thinking Trace: AI Creative Strategist (`01_ai_creative_strategist_v1`)
+
+## Inputs Read
+- `brand/products.json`, `brand/brand_tokens.json`, `brand/DESIGN.md`, `brand/AUDIENCE.md`
+
+## Options Weighed
+1. **Option A (Generic Benefit List):** Highlight all 6 ingredients equally. *Rejected — too dense for mobile feeds.*
+2. **Option B (Customer Win-Point Hero — Selected):** Anchor on the #1 buyer win point (&quot;lightweight daily care&quot;) paired with 3 crisp 3-word callouts.
+
+## Decision (`WHY → WHAT → HOW`)
+- **WHY:** Real customer language converts faster than feature dumps.
+- **WHAT:** `4:5` flagship static hero (`primary_dark` palette) + `9:16` Reel beat sheet.
+- **HOW:** Hand off exact word limits (2–4 words/callout) to `copywriter`.
+- **Confidence:** `5/5`</pre>
+            </details>
+            
+            <details class="step-box">
+              <summary>
+                <span><strong>02_copywriter</strong> · <code>v1</code></span>
+                <span><span class="pill">Approved</span> Conf: 5/5</span>
+              </summary>
+              <p>IG2 problem-solution hook + 4-word callouts; passed humanizer audit at 43/50 and brand/COMPLIANCE.md.</p>
+              <div class="file-row"><a class="file-pill" href="../outputs/demo_pod_hero_product_a/copy_package.md" target="_blank">copy_package.md</a></div>
+              <pre class="thinking"># Thinking Trace: Copywriter (`02_copywriter_v1`)
+
+## Inputs Read
+- `creative_blueprint.md`, `brand/VOICE.md`, `brand/COMPLIANCE.md`
+
+## Decision
+- Drafted IG2 problem-solution caption keeping the hook under 125 characters above the fold.
+- Scrubbed AI-tell filler phrases via `humanizer` (`43/50` pass).
+- Kept on-image pills to 3 words max so `graphic_designer` has clean breathing room.
+- **Confidence:** `5/5`</pre>
+            </details>
+            
+            <details class="step-box">
+              <summary>
+                <span><strong>03_graphic_designer</strong> · <code>v2</code></span>
+                <span><span class="pill">Completed</span> Conf: 5/5</span>
+              </summary>
+              <p>Surgical v2 spec: enlarged product focal area + tightened headline to 3 words; untouched steps remained Approved.</p>
+              <div class="file-row"><a class="file-pill" href="../outputs/demo_pod_hero_product_a/handoff/design_handoff.md" target="_blank">handoff/design_handoff.md</a></div>
+              <pre class="thinking"># Thinking Trace: Graphic Designer (`03_graphic_designer_v2`)
+
+## Surgical Iteration Note (`FB-0001` — Contextual)
+- Human requested: *&quot;Enlarge product cutout slightly and make headline tighter (3–4 words).&quot;*
+- Updated ONLY `graphic_designer` (`v1 → v2`) while `copywriter` and `video_maker` stayed `Approved`.
+- Generated side-by-side `v1_vs_v2_diff.png` via `engines/common/visual_diff.py` and updated `handoff/design_handoff.md`.
+- **Confidence:** `5/5`</pre>
+            </details>
+            
+            <details class="step-box">
+              <summary>
+                <span><strong>04_video_maker</strong> · <code>v1</code></span>
+                <span><span class="pill">Approved</span> Conf: 4/5</span>
+              </summary>
+              <p>9:16 Reels beat sheet + safe-zone spec (y: 185-1530px) ready for video-creator / video-effects render.</p>
+              <div class="file-row"><a class="file-pill" href="../outputs/demo_pod_hero_product_a/handoff/shot_list.md" target="_blank">handoff/shot_list.md</a></div>
+              <pre class="thinking"># Thinking Trace: Video Maker (`04_video_maker_v1`)
+
+## Decision
+- Structured a 12-second `9:16` Reels shot list keeping all kinetic titles inside `y: 185–1530px` and `x &lt; 940px`.
+- Specified `backdrop-word`, brand-tinted `checklist`, and `comment-box` CTA presets for `video-effects` (`engines/video/effects/scripts/fx.py`).
+- **Confidence:** `4/5`</pre>
+            </details>
+            
+            <details class="step-box">
+              <summary>
+                <span><strong>05_brand_critic</strong> · <code>v2</code></span>
+                <span><span class="pill">Passed</span> Conf: 5/5</span>
+              </summary>
+              <p>BLIND REVIEW PASS (4.7/5): Zero packaging distortion, crisp focal hierarchy, compliant copy, safe-zone verified.</p>
+              <div class="file-row"><a class="file-pill" href="../outputs/demo_pod_hero_product_a/critic_scorecard.md" target="_blank">critic_scorecard.md</a></div>
+              <pre class="thinking"># Thinking Trace: Brand Critic (`05_brand_critic_v2` — Blind Review)
+
+## Strict Isolation Confirmation
+- Inspected ONLY `demo_v2.png`, `v1_vs_v2_diff.png`, `copy_package.md`, `brand/DESIGN.md`, and `brand/COMPLIANCE.md`.
+- Did NOT read any creator `thinking.md` file.
+
+## Verdict
+- Pass A Binary Hard Gate: **ALL PASS**
+- Pass B Craft Rubric: **4.7 / 5.0**
+- Pass C Skeptical Customer Check: Product identity and benefit read in `&lt; 1.5s`. Approved for Gate `G2`.
+- **Confidence:** `5/5`</pre>
+            </details>
+            </div>
+          
+        </article>
+        
+  </section>
+
+  <section id="tab-backlog" class="tab-panel">
+    <div class="card">
+      <h2>3-Pod Pipeline Backlog (ICE Ranked)</h2>
+      <table>
+        <thead><tr><th>ID</th><th>Title</th><th>Focus</th><th>Pod</th><th>ICE</th><th>Status</th><th>Approver Hat</th></tr></thead>
+        <tbody><tr><td><code>WI-0001</code></td><td>Demo: Hero Product A Launch Carousel &amp; 9:16 Reel</td><td><span class="pill">launch</span></td><td>creative-pod</td><td><strong>8.0</strong></td><td>Awaiting-Approval</td><td>Graphic Designer</td></tr><tr><td><code>WI-0002</code></td><td>Demo: Hero Product A Storefront CRO Check &amp; PAUSED Meta Staging</td><td><span class="pill">acquisition</span></td><td>execution-pod</td><td><strong>8.33</strong></td><td>Planned</td><td>CEO</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="tab-brain" class="tab-panel">
+    <div class="card"><h3>Goals &amp; Guardrails (<code>ops/goals.md</code>)</h3><pre class="doc-pre"># Brand Marketing Goals &amp; Guardrails (`ops/goals.md`)
+
+&gt; Fill this out during onboarding (or let `brand-setup` scaffold it). Unlike opinionated agency templates, **you decide your own channel split, budget, and cadence**.
+
+## 1. North Star Objectives
+- **Primary Goal:** _e.g. Profitable first-time customer orders + repeat purchases_
+- **Target Channels:** _e.g. Meta Paid Ads (Website / Messaging), Instagram &amp; Facebook Organic, Shopify CRO, Optional WhatsApp Retention_
+- **Monthly Paid Media Envelope:** _e.g. $1,500/month ($50/day) — all campaigns staged `PAUSED` (`T3`) until explicit Owner sign-off (`T4`)_
+
+## 2. Storefront &amp; Funnel Guardrails
+- **Pricing Accuracy Gate:** `pricing_bugs_count == 0` in `brand/products.json` before sending paid traffic.
+- **Offer / Free-Shipping Rule:** _e.g. Free shipping above $50; welcome code `WELCOME10`._
+- **Target Hero SKUs:** _List your 1–3 priority SKUs from `brand/products.json`._
+
+## 3. Marketing Strengths &amp; Weaknesses (Auto-Filled When Meta / Shopify APIs Connected)
+- **Top Strengths:** _Pending live Meta/Shopify audit (or paste baseline notes here)._
+- **Top Weaknesses / Bottlenecks:** _Pending live Meta/Shopify audit (e.g. high cart-to-checkout drop-off, ad fatigue on top creative)._</pre></div>
+    <div class="card"><h3>Human Directives &amp; Standing Rules (<code>brand/memory/human_directives.md</code>)</h3><pre class="doc-pre"># Human Directives &amp; Standing Rules (`brand/memory/human_directives.md`)
+
+Record standing rules, vetoes, and brand preferences here. Every rule is explicitly scoped:
+- **`Pinned`:** Permanent studio-wide rule obeyed by all 3 Pods and standalone tools until explicitly retired.
+- **`Contextual`:** Applies to a single campaign/work item only (never permanently alters `brand/DESIGN.md` or agent `HANDBOOK.md`).
+
+| ID | Date | Scope | Category | Directive |
+|---|---|---|---|---|
+| `HD-001` | Template | `Pinned` | Packaging | Always composite real product cutouts from `brand/assets/products/` and official logo from `brand/assets/logo/`. Never let AI invent packaging or labels. |
+| `HD-002` | Template | `Pinned` | Paid Ads | Always stage new Meta campaigns `PAUSED` (`T3`). Never activate spend, change live budgets, or upload new creatives to live ad accounts without explicit Owner sign-off (`T4`). |
+| `HD-003` | Template | `Pinned` | Security | Never ask users for API keys in chat and never read or print `.env`. Users add keys locally by copying `.env.example` to `.env`. |
+| `HD-004` | Template | `Pinned` | Governance | One-off aesthetic or copy tweaks (`Contextual`) never mutate `brand/DESIGN.md` unless the human explicitly selects `Pinned` (Loop 4 Brand Evolution). |</pre></div>
+    <div class="card"><h3>Validated Learnings Ledger (<code>ops/learnings.md</code>)</h3><pre class="doc-pre"># Validated Learnings Ledger (`ops/learnings.md`)
+
+Record measured outcomes from live campaigns, creatives, and storefront experiments here so `strategy-pod` and `creative-pod` compound what works and stop repeating what fails.
+
+| Date | Work Item | Pod / Channel | Hypothesis Tested | Observed Result | Verdict (`Win` / `Loss` / `Inconclusive`) | Next Action / Rule |
+|---|---|---|---|---|---|---|
+| _YYYY-MM-DD_ | `WI-0001` | `creative-pod` / IG | _Example: Customer-quote opening hook outperforms generic product intro_ | _+42% 3s hold rate, 2.1% CTR_ | `Win` | _Pin hook formula in `brand/memory/benchmarks.md`_ |</pre></div>
+  </section>
+</main>
+
+<script>
+const isHttp = location.protocol.startsWith('http');
+document.getElementById('modeBadge').textContent = isHttp ? 'Connected (Docker localhost:8765)' : 'Offline Snapshot (file://)';
+if (!isHttp) document.getElementById('offlineQueueBox').style.display = 'block';
+
+function showTab(name, btn) {
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('nav.tabs button').forEach(b => b.classList.remove('active'));
+  document.getElementById('tab-' + name).classList.add('active');
+  btn.classList.add('active');
+}
+
+async function submitFeedback(ev, form) {
+  ev.preventDefault();
+  const statusEl = form.querySelector('.fb-status');
+  const data = Object.fromEntries(new FormData(form).entries());
+  data.source = isHttp ? 'HQ Dashboard (localhost:8765)' : 'HQ Dashboard (Offline)';
+  if (isHttp) {
+    statusEl.textContent = 'Saving…';
+    try {
+      const res = await fetch('/api/feedback', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(data)
+      });
+      const json = await res.json();
+      if (json.ok) {
+        statusEl.textContent = '✅ Saved! Say "start" or "apply feedback" in chat to wake @' + data.target_agent + '.';
+        setTimeout(() => location.reload(), 900);
+      } else {
+        statusEl.textContent = '❌ Error: ' + (json.error || 'unknown');
+      }
+    } catch (err) {
+      statusEl.textContent = '❌ Server error: ' + err;
+    }
+  } else {
+    const q = JSON.parse(localStorage.getItem('brand_studio_offline_fb') || '[]');
+    q.push(data);
+    localStorage.setItem('brand_studio_offline_fb', JSON.stringify(q));
+    statusEl.textContent = '✅ Queued locally (' + q.length + '). Use "Download Offline Feedback JSON" below.';
+  }
+  return false;
+}
+
+function downloadOfflineQueue() {
+  const raw = localStorage.getItem('brand_studio_offline_fb') || '[]';
+  const blob = new Blob([raw], {type: 'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'hq_offline_feedback.json';
+  a.click();
+}
+</script>
+</body>
+</html>

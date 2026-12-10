@@ -1,0 +1,24 @@
+# Secrets, Environment Variables & Local Machine MCP Configs (NEVER COMMIT)
+.env
+.env.*
+!.env.example
+.agents/mcp_config.json
+*.pem
+*.key
+*credentials*.json
+google-ads.yaml
+
+# Ephemeral Caches & Optional Local Agent Mirrors
+scratch/.pip-cache/
+__pycache__/
+*.pyc
+.claude/skills/
+
+# Customer PII & WhatsApp Delivery Queues/Logs (keep stub samples only)
+brand/inputs/whatsapp/*live*.csv
+brand/inputs/whatsapp/*customer*.csv
+outputs/whatsapp_repurchase_queue.csv
+outputs/whatsapp_sent_log.csv
+outputs/whatsapp_mock_log.csv
+outputs/whatsapp_queue_preview.html
+outputs/whatsapp_plan_report.md

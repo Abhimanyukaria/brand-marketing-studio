@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Brand Marketing Studio — 3-Pod Orchestration &amp; Tool Map</title>
+  <style>
+    :root {
+      --bg: #FAF6F0; --card: #FFFFFF; --oat: #F4ECE0; --border: #D9CBB5;
+      --ink: #16241E; --muted: #5A665F; --primary: #1A3C34; --accent: #C99D2E;
+      --warn: #A63A2A; --ok: #256B44;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: 'Inter', 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--ink); line-height: 1.45; }
+    header { background: var(--primary); color: #fff; padding: 24px 28px; border-bottom: 3px solid var(--accent); }
+    header h1 { margin: 0 0 6px; font-family: Georgia, serif; font-size: 28px; color: #F5E6B8; }
+    header p { margin: 0; font-size: 14px; color: #DCE8E2; }
+    main { max-width: 1200px; margin: 0 auto; padding: 22px 24px 48px; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+    .tab-btn { border: 1px solid var(--border); background: var(--card); color: var(--ink); padding: 8px 14px; border-radius: 999px; font-size: 13px; font-weight: 600; cursor: pointer; transition: all .15s ease; }
+    .tab-btn:hover { border-color: var(--primary); }
+    .tab-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .pods-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 16px; margin-bottom: 18px; }
+    .pod-card { background: var(--card); border: 1.5px solid var(--border); border-radius: 16px; padding: 18px; transition: opacity .2s ease, box-shadow .2s ease, border-color .2s ease; cursor: pointer; }
+    .pod-card.dim { opacity: 0.34; }
+    .pod-card.hl { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(26,60,52,.15); }
+    .pod-tag { display: inline-block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .8px; padding: 3px 10px; border-radius: 999px; background: var(--oat); color: var(--primary); border: 1px solid var(--border); }
+    .pod-card h2 { margin: 10px 0 6px; font-family: Georgia, serif; font-size: 21px; }
+    .agent-list { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 6px; }
+    .agent-item { background: var(--bg); border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px; font-size: 13px; }
+    .agent-item.blind { background: #FFF8EC; border-color: var(--accent); }
+    .baton { margin-top: 10px; padding: 9px 11px; border-radius: 9px; background: #EEF5F1; border: 1px dashed var(--primary); font-size: 12px; color: var(--primary); font-family: Consolas, monospace; }
+    .layer-box { background: var(--card); border: 1.5px solid var(--border); border-radius: 16px; padding: 18px; margin-bottom: 16px; transition: opacity .2s ease, border-color .2s ease; }
+    .layer-box.dim { opacity: 0.34; }
+    .layer-box.hl { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(201,157,46,.18); }
+    .tool-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .tool-pill { font-family: Consolas, monospace; font-size: 12px; padding: 6px 10px; border-radius: 8px; background: var(--oat); border: 1px solid var(--border); color: var(--ink); }
+    .inspector { background: #141B18; color: #F5EDE0; border-radius: 14px; padding: 18px 20px; margin-top: 16px; }
+    .inspector h3 { margin: 0 0 8px; color: #F3E5AB; font-size: 16px; }
+    .inspector p { margin: 0 0 6px; font-size: 13.5px; color: #E2EEE7; }
+    .inspector code { color: #F3E5AB; }
+    .gate-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 10px; }
+    .gate { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; font-size: 12.5px; }
+    .gate strong { display: block; color: var(--primary); margin-bottom: 3px; }
+  </style>
+</head>
+<body>
+<header>
+  <h1>Brand Marketing Studio — 3-Pod Orchestration &amp; Tool Map</h1>
+  <p>Toggle a workflow lens or click any Pod/Layer to inspect exact File-Baton handoffs, blind critic isolation, and direct tool usage.</p>
+</header>
+
+<main>
+  <div class="controls" id="controls">
+    <button class="tab-btn active" data-mode="all">Full 3-Pod System</button>
+    <button class="tab-btn" data-mode="handoff1">Handoff 1: Strategy → Creative</button>
+    <button class="tab-btn" data-mode="handoff2">Handoff 2: Creative → Execution</button>
+    <button class="tab-btn" data-mode="handoff3">Handoff 3: Live Learnings Loop</button>
+    <button class="tab-btn" data-mode="critic">Blind Critics &amp; v1 ↔ v2 Diff</button>
+    <button class="tab-btn" data-mode="direct">Direct Lower-Level Tool Mode</button>
+  </div>
+
+  <div class="pods-grid">
+    <section class="pod-card" id="pod1" onclick="inspect('pod1')">
+      <span class="pod-tag">Pod 1 · Strategy</span>
+      <h2><code>strategy-pod</code></h2>
+      <p style="font-size:13px;color:var(--muted);margin:0;">On-demand research, customer win/pain synthesis, Meta/Shopify baseline, and campaign planning.</p>
+      <ul class="agent-list">
+        <li class="agent-item"><strong>1. Market Researcher</strong> — Viral hooks, competitor 30d+ ads, VOC win/pain harvest</li>
+        <li class="agent-item"><strong>2. Business Analyst</strong> — Meta Ads &amp; Shopify strengths/weaknesses audit</li>
+        <li class="agent-item"><strong>3. AI Creative Strategist</strong> <em>(Shared with Pod 2)</em> — Angle &amp; 10-Lever Playbook</li>
+        <li class="agent-item"><strong>4. Growth Planner</strong> — ICE backlog &amp; flexible channel mix (user decides split)</li>
+        <li class="agent-item blind"><strong>5. Red-Team Reviewer (Blind)</strong> — Inspects draft plan only; never reads creators' <code>thinking.md</code></li>
+      </ul>
+      <div class="baton">Handoff 1 → research_dossier.md + strategy_plan.md + WI-xxxx</div>
+    </section>
+
+    <section class="pod-card" id="pod2" onclick="inspect('pod2')">
+      <span class="pod-tag">Pod 2 · Creative</span>
+      <h2><code>creative-pod</code></h2>
+      <p style="font-size:13px;color:var(--muted);margin:0;">Single unified creative pipeline with real cutout fidelity, surgical <code>@Agent</code> v2 diffs, and editable handoff kits.</p>
+      <ul class="agent-list">
+        <li class="agent-item"><strong>1. AI Creative Strategist</strong> <em>(Shared)</em> — Creative blueprint &amp; beat score &ge; 70</li>
+        <li class="agent-item"><strong>2. Copywriter</strong> — IG1–IG10 hooks, voice/symbols, <code>humanizer</code> &ge; 35/50</li>
+        <li class="agent-item"><strong>3. Graphic Designer ∥ Video Maker</strong> — Docker Pillow/FFmpeg, 51 video effects, VO/SRT</li>
+        <li class="agent-item blind"><strong>4. Brand Critic (Blind)</strong> — Multimodal PNG/keyframe QA only; never reads creators' <code>thinking.md</code></li>
+      </ul>
+      <div class="baton">Handoff 2 → Gate-G2 Approved renders + handoff/ kits + outputs_registry.csv</div>
+    </section>
+
+    <section class="pod-card" id="pod3" onclick="inspect('pod3')">
+      <span class="pod-tag">Pod 3 · Execution</span>
+      <h2><code>execution-pod</code></h2>
+      <p style="font-size:13px;color:var(--muted);margin:0;">Channel-agnostic execution across Paid Ads, Organic Social, Shopify CRO &amp; optional WhatsApp.</p>
+      <ul class="agent-list">
+        <li class="agent-item"><strong>1. Website / CRO Ops</strong> — Zero pricing-bug gate, mobile 390×844 Chromium check, Hallmark prototypes</li>
+        <li class="agent-item"><strong>2. Media Planner</strong> — Stages <code>PAUSED</code> Meta Ads (<code>T3</code>), IG/FB &amp; WA HTML previews</li>
+        <li class="agent-item"><strong>3. Performance Analyst</strong> — Separated Website vs Messaging analytics &amp; VOC feedback</li>
+      </ul>
+      <div class="baton">Handoff 3 → ops/learnings.md + content_log.md ↺ back to strategy-pod</div>
+    </section>
+  </div>
+
+  <section class="layer-box" id="gates" onclick="inspect('gates')">
+    <span class="pod-tag">Human-in-the-Loop Safety &amp; Glass-Box HQ</span>
+    <div class="gate-row">
+      <div class="gate"><strong>T1 Read-Only &amp; T2 Local Drafts</strong>Auto-executed inside Docker; every agent writes <code>thinking.md</code> + <code>RUN.json</code>.</div>
+      <div class="gate"><strong>Gate G1 / G2 &amp; T3 Staging</strong>Interactive Local HQ (<code>http://localhost:8765</code>) shows previews, <code>v1 ↔ v2</code> diffs &amp; surgical <code>@Agent</code> comments.</div>
+      <div class="gate"><strong>Gate G3 / T4 HARD LOCK (Owner)</strong>Activating ads, changing budgets, live IG/FB publish, WA sends &amp; live store edits ALWAYS wait for explicit approval.</div>
+      <div class="gate"><strong>Zero-Secret .env Boundary</strong>Agents never ask for API keys in chat and never read/print <code>.env</code> (configured via <code>.env.example</code>).</div>
+    </div>
+  </section>
+
+  <section class="layer-box" id="tools" onclick="inspect('tools')">
+    <span class="pod-tag">Tier 3 · 13 Lower-Level Specialist Tools (Used by Pods OR Directly by You)</span>
+    <div class="tool-pills">
+      <span class="tool-pill">image-creator</span>
+      <span class="tool-pill">video-creator</span>
+      <span class="tool-pill">video-effects (51 FX)</span>
+      <span class="tool-pill">hallmark</span>
+      <span class="tool-pill">caption-writer</span>
+      <span class="tool-pill">humanizer</span>
+      <span class="tool-pill">trend-hook-extractor</span>
+      <span class="tool-pill">paid-ads-creative</span>
+      <span class="tool-pill">paid-ads-campaign</span>
+      <span class="tool-pill">social-publisher</span>
+      <span class="tool-pill">whatsapp-broadcaster</span>
+      <span class="tool-pill">campaign-analytics</span>
+      <span class="tool-pill">shopify-store</span>
+    </div>
+  </section>
+
+  <div class="inspector" id="inspector">
+    <h3>Full 3-Pod System + Direct Specialist Tools</h3>
+    <p>Every Pod communicates strictly through versioned files on disk (<code>RUN.json</code>, <code>research_dossier.md</code>, <code>outputs_registry.csv</code>, <code>ops/learnings.md</code>) — eliminating chat context drift.</p>
+    <p>Need just one quick asset or audit? Skip the Pods and call any of the 13 lower-level tool skills directly in plain English.</p>
+  </div>
+</main>
+
+<script>
+const INFO = {
+  all: {
+    hl: ['pod1','pod2','pod3','gates','tools'],
+    title: 'Full 3-Pod System + Direct Specialist Tools',
+    body: [
+      'Every Pod communicates through explicit File-Baton artifacts on disk (RUN.json, research_dossier.md, outputs_registry.csv, ops/learnings.md) instead of chat telephone.',
+      'Users decide their own cadence and channel mix (no hardcoded sprint meetings or acquisition/retention ratios) and can invoke any of the 13 lower-level tools directly.'
+    ]
+  },
+  handoff1: {
+    hl: ['pod1','pod2'],
+    title: 'Handoff 1: strategy-pod → creative-pod',
+    body: [
+      'Strategy Pod writes research_dossier.md, strategy_plan.md (audited by the blind Red-Team Reviewer), and ICE-scored WI-xxxx tickets in ops/backlog.csv.',
+      'Because ai_creative_strategist is shared between Pod 1 and Pod 2, Creative Pod starts immediately from the approved brief without re-asking intake questions.'
+    ]
+  },
+  handoff2: {
+    hl: ['pod2','pod3','gates'],
+    title: 'Handoff 2: creative-pod → execution-pod',
+    body: [
+      'Creative Pod logs Gate-G2 Approved statics, Reels, copy packages, and editable handoff/ kits into outputs/outputs_registry.csv.',
+      'Execution Pod verifies storefront pricing/CRO health first, then stages PAUSED Meta campaigns or social/WhatsApp HTML previews (T3) awaiting explicit Owner sign-off (T4).'
+    ]
+  },
+  handoff3: {
+    hl: ['pod3','pod1'],
+    title: 'Handoff 3: execution-pod → strategy-pod (Compounding Learning Loop)',
+    body: [
+      'Performance Analyst measures live Meta, Shopify, and VOC results without exposing raw PII and appends Win/Loss verdicts to ops/learnings.md and brand/memory/content_log.md.',
+      'The next Strategy Pod run reads those verdicts automatically so winning hooks compound and fatigued angles are retired.'
+    ]
+  },
+  critic: {
+    hl: ['pod1','pod2','gates'],
+    title: 'Blind Reviewers & Surgical v1 ↔ v2 Iterations',
+    body: [
+      'red_team_reviewer and brand_critic run in isolated contexts inspecting final deliverables only — never creators\' thinking.md — preventing groupthink.',
+      'When you submit @Agent feedback in Local HQ (localhost:8765), ONLY the targeted agent re-runs v2 and renders v1_vs_v2_diff.png; untouched deliverables remain Approved.'
+    ]
+  },
+  direct: {
+    hl: ['tools'],
+    title: 'Direct Lower-Level Tool Mode (No Pod Required)',
+    body: [
+      'All 13 Tier-3 skills (image-creator, video-creator, video-effects, hallmark, caption-writer, humanizer, trend-hook-extractor, paid-ads-creative, paid-ads-campaign, social-publisher, whatsapp-broadcaster, campaign-analytics, shopify-store) work standalone.',
+      'All tools still inherit brand/ tokens, real product cutouts, compliance rules, and Docker-only safety automatically.'
+    ]
+  },
+  pod1: { hl: ['pod1'], title: 'Pod 1 — strategy-pod (5 Subagents)', body: ['Grounds every campaign in live trends, competitor longevity, customer win/pain points, and Meta/Shopify strengths/weaknesses before handing off WI-xxxx briefs.'] },
+  pod2: { hl: ['pod2'], title: 'Pod 2 — creative-pod (5 Subagents)', body: ['Shared AI Creative Strategist → Copywriter → Graphic Designer ∥ Video Maker → Blind Brand Critic. Outputs renders, keyframes, voiceover/SRT, and editable handoff/ kits.'] },
+  pod3: { hl: ['pod3'], title: 'Pod 3 — execution-pod (3 Subagents)', body: ['Website/CRO Ops → Media Planner (PAUSED T3 staging + T4 Owner lock) → Performance Analyst. Completely channel-flexible.'] },
+  gates: { hl: ['gates'], title: 'Human-in-the-Loop Safety Gates (T1–T4) & Local HQ', body: ['Run Interactive Local HQ at http://localhost:8765 inside Docker to inspect thinking.md, review v1 ↔ v2 visual diffs, and approve/iterate cleanly.'] },
+  tools: { hl: ['tools'], title: '13 Standalone Specialist Tool Skills', body: ['Powers the 3 Pods under the hood and stays 100% directly invokable for single-task requests.'] }
+};
+
+function render(key) {
+  const cfg = INFO[key] || INFO.all;
+  ['pod1','pod2','pod3','gates','tools'].forEach(id => {
+    const el = document.getElementById(id);
+    el.classList.remove('dim','hl');
+    if (cfg.hl.includes(id)) el.classList.add('hl');
+    else el.classList.add('dim');
+  });
+  document.getElementById('inspector').innerHTML =
+    '<h3>' + cfg.title + '</h3>' + cfg.body.map(p => '<p>' + p + '</p>').join('');
+}
+
+function inspect(id) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  render(id);
+}
+
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    render(btn.dataset.mode);
+  });
+});
+render('all');
+</script>
+</body>
+</html>
