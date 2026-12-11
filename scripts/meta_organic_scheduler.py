@@ -91,7 +91,7 @@ def build_html_preview() -> None:
     cards_html = ""
     for r in rows:
         status = r.get("approval_status", "PENDING_APPROVAL")
-        badge_color = "#D4AF37" if status == "PENDING_APPROVAL" else ("#2E8B57" if status in ("APPROVED", "PUBLISHED") else "#1D4D41")
+        badge_color = "#D4AF37" if status == "PENDING_APPROVAL" else ("#2E8B57" if status in ("APPROVED", "PUBLISHED") else "#245247")
         first_media = (r.get("local_media_path") or "").split(",")[0].strip()
         media_rel = os.path.relpath(first_media, "outputs").replace("\\", "/") if first_media and os.path.exists(first_media) else first_media
         media_tag = (
@@ -118,15 +118,15 @@ def build_html_preview() -> None:
   <meta charset="utf-8"/>
   <title>Instagram & Facebook Pre-Publish Review Queue</title>
   <style>
-    body {{ font-family: 'Segoe UI', sans-serif; background: #0F2E1E; color: #FAF6F0; margin: 0; padding: 32px; }}
+    body {{ font-family: 'Segoe UI', sans-serif; background: #1A3C34; color: #FAF6F0; margin: 0; padding: 32px; }}
     h1 {{ color: #D4AF37; margin-bottom: 6px; }}
     p.sub {{ color: #E2EEE7; margin-top: 0; margin-bottom: 24px; }}
     .grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 24px; }}
-    .card {{ background: #153B26; border: 2px solid #D4AF37; border-radius: 16px; padding: 18px; }}
+    .card {{ background: #245247; border: 2px solid #D4AF37; border-radius: 16px; padding: 18px; }}
     .header {{ display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }}
     .sku {{ font-weight: 700; color: #F3E5AB; }}
     .status {{ padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: 700; color: #12100E; }}
-    .meta {{ font-size: 13px; color: #C8A97E; margin-bottom: 12px; }}
+    .meta {{ font-size: 13px; color: #D8C3A5; margin-bottom: 12px; }}
     .caption {{ white-space: pre-wrap; background: #12100E; padding: 12px; border-radius: 10px; font-size: 13px; color: #FFF; max-height: 180px; overflow-y: auto; }}
     .footer {{ font-size: 12px; color: #E2EEE7; margin-top: 10px; }}
   </style>

@@ -109,9 +109,9 @@
       "danger_card": "#3A1614"
     },
     "brand_teal": {
-      "label": "Storefront Teal & Pale Mint",
-      "bg": "#1D4D41",
-      "card": "#376B5E",
+      "label": "Storefront Complementary Palette",
+      "bg": "#1F4E5F",
+      "card": "#2C6B7F",
       "accent": "#D4AF37",
       "accent_light": "#F3E5AB",
       "seal_bg": "#12100E",

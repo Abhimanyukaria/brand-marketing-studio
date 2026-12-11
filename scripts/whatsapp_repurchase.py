@@ -163,15 +163,15 @@ def render_html_preview() -> None:
         status = r.get("approval_status", "PENDING_APPROVAL")
         color = "#D4AF37" if status == "PENDING_APPROVAL" else ("#2E8B57" if status in ("APPROVED", "SENT") else "#8B2635")
         cards.append(
-            f"<div style='border:1px solid #C8A97E;border-radius:12px;padding:16px;width:360px;background:#0F2E1E;color:#FAF6F0;'>"
+            f"<div style='border:1px solid #D8C3A5;border-radius:12px;padding:16px;width:360px;background:#1A3C34;color:#FAF6F0;'>"
             f"<div style='display:flex;justify-content:space-between;align-items:center;'>"
             f"<strong>{html.escape(r.get('reminder_id', ''))}</strong>"
             f"<span style='background:{color};color:#12100E;padding:3px 10px;border-radius:12px;font-weight:700;font-size:12px;'>{html.escape(status)}</span>"
             f"</div>"
             f"<p style='font-size:13px;color:#E6D2B5;margin:8px 0 4px;'>{html.escape(r.get('customer_name', ''))} · +{html.escape(r.get('phone_e164', ''))}</p>"
-            f"<p style='font-size:12px;color:#C8A97E;margin:0 0 8px;'>SKU: {html.escape(r.get('product_name', ''))} (Freq: {html.escape(r.get('repurchase_days', ''))}d · Elapsed: {html.escape(r.get('days_since_purchase', ''))}d)</p>"
-            f"<div style='background:#153B26;padding:10px;border-radius:8px;font-size:13px;line-height:1.45;'>{html.escape(r.get('preview_text', ''))}</div>"
-            f"<p style='font-size:11px;color:#C8A97E;margin:8px 0 0;'>Template: {html.escape(r.get('template_name', ''))} | Order: {html.escape(r.get('order_id', ''))}</p>"
+            f"<p style='font-size:12px;color:#D8C3A5;margin:0 0 8px;'>SKU: {html.escape(r.get('product_name', ''))} (Freq: {html.escape(r.get('repurchase_days', ''))}d · Elapsed: {html.escape(r.get('days_since_purchase', ''))}d)</p>"
+            f"<div style='background:#245247;padding:10px;border-radius:8px;font-size:13px;line-height:1.45;'>{html.escape(r.get('preview_text', ''))}</div>"
+            f"<p style='font-size:11px;color:#D8C3A5;margin:8px 0 0;'>Template: {html.escape(r.get('template_name', ''))} | Order: {html.escape(r.get('order_id', ''))}</p>"
             f"</div>"
         )
     page = (
