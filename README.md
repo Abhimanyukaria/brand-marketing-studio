@@ -1,7 +1,6 @@
 # Brand Marketing Studio
 
-> **A local-first, Docker-isolated, multi-agent AI Marketing & Creative Studio for D2C and B2C brands.**
-> 3 Collaborating Agent Pods · Blind Critics · 13 Standalone Marketing Tools · Interactive Local HQ · T1–T4 Spend Safety Gates
+> **Your AI Marketing Studio for Strategy, Content & Operations — 3 collaborating agent pods and ready-to-plug-in skills for Gemini, Claude Code & Codex (Docker-isolated).**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-1A3C34.svg)](LICENSE)
 ![100% Docker Isolated](https://img.shields.io/badge/Execution-100%25%20Docker%20Isolated-0F2A22.svg)
@@ -10,7 +9,7 @@
 
 ---
 
-> **Not another prompt pack.** Brand Marketing Studio gives founders, marketers, and creative teams an end-to-end **3-Pod agent orchestration pipeline** with explicit File-Baton handoffs, blind independent reviewers, glass-box `thinking.md` traces, surgical `v1 ↔ v2` visual diffs, and **13 lower-level specialist tools** you can also invoke directly — all running inside Docker with **zero host installs** and **zero hardcoded company rituals**.
+> **Not another prompt pack.** Brand Marketing Studio gives founders, marketers, and creative teams an end-to-end **3-Pod agent orchestration pipeline** (Strategy → Creative → Execution) with blind independent critics, glass-box `thinking.md` traces, surgical `v1 ↔ v2` visual diffs, and **ready-to-plug-in marketing skills** you can also call directly — all running inside Docker with **zero host installs** and **zero hardcoded company rituals**.
 
 ---
 
@@ -25,39 +24,25 @@
 
 ---
 
-## Architecture: 3 Pods, Explicit Handoffs & Standalone Tool Layer
+## Architecture at a Glance
 
 ```mermaid
-flowchart TB
-    USR["Human Team / Founder (4 Hats: Owner · Strategist · Graphic Designer · Video Editor)"]
-    HQ["Interactive Local HQ (http://localhost:8765 & ops/hq.html)\nGlass-Box thinking.md · v1 ↔ v2 Diffs · Surgical @Agent Feedback · Optional Drive Sync"]
+flowchart LR
+    P1["1. Strategy Pod\nResearch · VOC · Red-Team"]
+    P2["2. Creative Pod\nCopy · Design ∥ Video · Blind Critic"]
+    P3["3. Execution Pod\nCRO · PAUSED Ads · Analytics"]
+    HQ["Human Gates & Local HQ\n(Approve · @Agent v2 Diffs)"]
+    SK["Ready-to-Plug-In Skills\n(Direct Single-Task Mode)"]
 
-    subgraph PODS["Tier 2 — 3 Independent Agent Pods (ops/PROTOCOL.md)"]
-        P1["Pod 1: strategy-pod\nMarket Researcher · Business Analyst · Shared AI Creative Strategist\nGrowth Planner · Blind Red-Team Reviewer"]
-        P2["Pod 2: creative-pod\nShared AI Creative Strategist → Copywriter → Graphic Designer ∥ Video Maker\nBlind Brand Critic · Editable handoff/ Kits"]
-        P3["Pod 3: execution-pod\nWebsite/CRO Ops → Media Planner (PAUSED T3 / Owner T4)\nPerformance Analyst"]
-    end
-
-    subgraph TOOLS["Tier 3 — 13 Standalone Specialist Tools (Used by Pods OR Directly)"]
-        T1["Creative & Web: image-creator · video-creator · video-effects (51 FX) · hallmark"]
-        T2["Copy & Research: caption-writer · humanizer · trend-hook-extractor · paid-ads-creative"]
-        T3["Channels & Data: paid-ads-campaign · social-publisher · whatsapp-broadcaster · campaign-analytics · shopify-store"]
-    end
-
-    BRAIN["Brand Brain & Memory (brand/ + brand/memory/ + ops/)\nReal Cutouts · Design Tokens · 10-Lever Playbook · Reviews VOC · Learnings"]
-
-    USR <--> HQ
-    HQ <--> PODS
-    P1 -- "Handoff 1: research_dossier.md + WI-xxxx" --> P2
-    P2 -- "Handoff 2: Gate-G2 Approved assets + handoff/" --> P3
-    P3 -- "Handoff 3: ops/learnings.md + content_log.md" --> P1
-    PODS --> TOOLS
-    USR -. "Direct Tool Mode" .-> TOOLS
-    PODS <--> BRAIN
-    TOOLS <--> BRAIN
+    P1 -- "Brief + Dossier" --> P2
+    P2 -- "Approved Assets" --> P3
+    P3 -- "Learnings Loop" --> P1
+    HQ <--> P2
+    HQ <--> P3
+    SK -. "Used by Pods or Directly" .-> P2
 ```
 
-> Open **[`docs/orchestration_map.html`](docs/orchestration_map.html)** in any browser for an interactive clickable diagram of all 3 Pods, handoffs, blind critics, and standalone tools.
+> See the **[Full System Architecture](#full-system-architecture)** diagram at the bottom of this page, or open **[`docs/orchestration_map.html`](docs/orchestration_map.html)** in any browser for an interactive clickable view.
 
 ---
 
@@ -155,6 +140,40 @@ This project stands on the shoulders of awesome open-source work. Full copyright
 | [`Nutlope/hallmark`](https://github.com/Nutlope/hallmark) | MIT | Anti-slop web/storefront design skill & `sloplint.mjs` linter (`.agents/skills/hallmark/`) |
 
 *Conceptual inspiration note:* Docker-isolated short-form video execution drew high-level inspiration from `faceless-shorts` (`nafay3d`); zero code or assets from it are included.
+
+---
+
+## Full System Architecture
+
+```mermaid
+flowchart TB
+    USR["Human Team / Founder (4 Hats: Owner · Strategist · Graphic Designer · Video Editor)"]
+    HQ["Interactive Local HQ (http://localhost:8765 & ops/hq.html)\nGlass-Box thinking.md · v1 ↔ v2 Diffs · Surgical @Agent Feedback · Optional Drive Sync"]
+
+    subgraph PODS["Tier 2 — 3 Independent Agent Pods (ops/PROTOCOL.md)"]
+        P1["Pod 1: strategy-pod\nMarket Researcher · Business Analyst · Shared AI Creative Strategist\nGrowth Planner · Blind Red-Team Reviewer"]
+        P2["Pod 2: creative-pod\nShared AI Creative Strategist → Copywriter → Graphic Designer ∥ Video Maker\nBlind Brand Critic · Editable handoff/ Kits"]
+        P3["Pod 3: execution-pod\nWebsite/CRO Ops → Media Planner (PAUSED T3 / Owner T4)\nPerformance Analyst"]
+    end
+
+    subgraph TOOLS["Tier 3 — Ready-to-Plug-In Marketing Skills (Used by Pods OR Directly)"]
+        T1["Creative & Web: image-creator · video-creator · video-effects (51 FX) · hallmark"]
+        T2["Copy & Research: caption-writer · humanizer · trend-hook-extractor · paid-ads-creative"]
+        T3["Channels & Data: paid-ads-campaign · social-publisher · whatsapp-broadcaster · campaign-analytics · shopify-store"]
+    end
+
+    BRAIN["Brand Brain & Memory (brand/ + brand/memory/ + ops/)\nReal Cutouts · Design Tokens · 10-Lever Playbook · Reviews VOC · Learnings"]
+
+    USR <--> HQ
+    HQ <--> PODS
+    P1 -- "Handoff 1: research_dossier.md + WI-xxxx" --> P2
+    P2 -- "Handoff 2: Gate-G2 Approved assets + handoff/" --> P3
+    P3 -- "Handoff 3: ops/learnings.md + content_log.md" --> P1
+    PODS --> TOOLS
+    USR -. "Direct Skill Mode" .-> TOOLS
+    PODS <--> BRAIN
+    TOOLS <--> BRAIN
+```
 
 ---
 
