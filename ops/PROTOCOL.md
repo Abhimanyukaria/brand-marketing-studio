@@ -58,14 +58,34 @@ Every multi-agent work item (`WI-xxxx`) tracks its live state in `outputs/<run>/
 
 ---
 
-## 4. File-Baton & Subagent Isolation Rules
+## 4. File-Baton, Thinking Protocol & Subagent Isolation Rules
 
 1. **No Chat Telephone Game:** Every subagent reads ONLY its `HANDBOOK.md`, its `lessons.md`, `brand/memory/human_directives.md`, and the explicit input files listed in its handbook. It writes:
-   - `outputs/<run>/agents/<step>_<agent>_v<N>/thinking.md` (inputs read, 2–3 options weighed, decision & `WHY → WHAT → HOW`, risks/assumptions, confidence `1–5`, questions for human)
+   - `outputs/<run>/agents/<step>_<agent>_v<N>/thinking.md` (following the Canonical Thinking Schema below)
    - Its exact deliverable file (`research_dossier.md`, `creative_blueprint.md`, `copy_package.md`, renders, `media_plan.md`, etc.)
    - One new row appended to `ops/agents/<pod>/<agent>/journal.md`
-2. **Blind Independent Reviewers:** `brand_critic` and `red_team_reviewer` MUST NEVER read creators' `thinking.md` — only final deliverables, `brand/` rules, and `brand/memory/benchmarks.md`.
-3. **Pause & Resume:** Whenever a pod hits a mandatory gate (`G1`, `G2`, `G3/T4`), it calls `python scripts/ops.py request-approval ...`, updates `RUN.json` to `Awaiting-Approval`, rebuilds `ops/hq.html`, and pauses cleanly. On resume, it reads `RUN.json` and runs only the pending step.
+
+### 4.1 Canonical `thinking.md` Schema (Mandatory on Every Agent Run)
+Every subagent MUST save a concise, transparent `thinking.md` containing:
+```markdown
+# Thinking Trace: <agent_id> (<step>_v<N>)
+- **Inputs Read:** <exact files & tools inspected>
+- **Cooldown / Readiness Check:** <30-day angle check against content_log.md; asset/pricing readiness>
+- **Options Weighed (2–3):**
+  1. Option A — <pros/cons & why kept or rejected>
+  2. Option B — <pros/cons & why selected>
+- **Decision (`WHY → WHAT → HOW`):**
+  - **WHY (`Data-Backed` | `Hypothesis`):** <evidence citation from reviews/analytics/trends>
+  - **WHAT:** <exact angle, visual focal point, or channel action>
+  - **HOW:** <exact execution craft & measurable lift target>
+- **Risks & Assumptions:** <what could go wrong>
+- **Confidence:** `<1–5>/5`
+- **Questions / Escalations for Human:** <or "None">
+```
+
+2. **Blind Independent Reviewers:** `brand_critic` and `red_team_reviewer` MUST NEVER read creators' `thinking.md` — only final deliverables, `brand/` rules, and `brand/memory/benchmarks.md`. Both MUST run a mandatory **Skeptical Buyer / Operator Roleplay** arguing 2–3 concrete reasons the work might fail before signing off.
+3. **Max-2 Loop Breaker:** Internal `copywriter ⇄ maker` (Loop 1) and `brand_critic → owner` (Loop 2) revision cycles cap at **2**. If unresolved after 2 cycles, stop looping and escalate cleanly to the Human Gate with exact trade-offs.
+4. **Pause & Resume:** Whenever a pod hits a mandatory gate (`G1`, `G2`, `G3/T4`), it calls `python scripts/ops.py request-approval ...`, updates `RUN.json` to `Awaiting-Approval`, rebuilds `ops/hq.html`, and pauses cleanly. On resume, it reads `RUN.json` and runs only the pending step.
 
 ---
 
