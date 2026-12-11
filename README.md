@@ -119,6 +119,7 @@ docker run --rm -it -v "$PWD:/workspace" -w /workspace brand-studio-devcontainer
 | **[`START_HERE.md`](START_HERE.md)** | 1-page quickstart & "2 Ways to Work" prompt cheatsheet |
 | **[`ONBOARDING.md`](ONBOARDING.md)** | 5-minute Docker setup, Local HQ Demo, `.env.example`, and 6-Pillar Brand Setup |
 | **[`docs/ORCHESTRATION_GUIDE.md`](docs/ORCHESTRATION_GUIDE.md)** | Deep dive into the 3 Pods, blind critics, surgical `v1 → v2` diffs & `T1–T4` gates |
+| **[`docs/playbooks/`](docs/playbooks/)** | 1-page zero-code guides for [`ceo.md`](docs/playbooks/ceo.md), [`strategist.md`](docs/playbooks/strategist.md), [`graphic_designer.md`](docs/playbooks/graphic_designer.md), and [`video_editor.md`](docs/playbooks/video_editor.md) |
 | **[`docs/orchestration_map.html`](docs/orchestration_map.html)** | Interactive visual diagram of all 3 Pods, handoffs & 13 standalone tools |
 | **[`ops/PROTOCOL.md`](ops/PROTOCOL.md)** & **[`ops/agents/ROSTER.md`](ops/agents/ROSTER.md)** | Canonical orchestration contract & all 13 independent subagent handbooks |
 | **[`docs/SKILL_MAP.md`](docs/SKILL_MAP.md)** | Complete routing table for all 21 skills (Tier 1 Ops, Tier 2 Pods, Tier 3 Tools) |

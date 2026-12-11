@@ -15,4 +15,4 @@
 | [`learnings.md`](learnings.md) | Validated experiment verdicts fed back into `strategy-pod` |
 | [`drive.json`](drive.json) | Optional Google Drive Studio HQ allowlist (empty by default; local-first out of the box) |
 | [`hq.html`](hq.html) | Built Interactive / Offline Local HQ dashboard (`http://localhost:8765`) |
-| [`workflows/creative_pod_run.py`](workflows/creative_pod_run.py) | Reusable parallelized workflow template for `creative-pod` |
+| [`workflows/`](workflows/) | Parallelized 3-Pod workflow scripts (`strategy_pod_run.py`, `creative_pod_run.py`, `execution_pod_run.py`) |
