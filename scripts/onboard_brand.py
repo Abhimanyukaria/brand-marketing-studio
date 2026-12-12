@@ -116,11 +116,13 @@ def main() -> int:
     parser.add_argument("--phone", default="+1 555-010-0000", help="WhatsApp / Customer support phone")
     parser.add_argument("--language", default="English", help="Primary brand language/dialect (e.g., English, Hinglish, Bilingual)")
     parser.add_argument("--signature-symbol", default="", help="Signature brand symbol, seal, or motif description")
-    parser.add_argument("--primary-color", "--primary-bg", dest="primary_bg", default="#1A3C34", help="Primary dark background hex")
-    parser.add_argument("--card-bg", default="#245247", help="Card surface background hex")
-    parser.add_argument("--accent-color", default="#D4AF37", help="Accent/border hex")
-    parser.add_argument("--secondary-color", "--kraft-color", dest="secondary_color", default="#D8C3A5", help="Packaging/secondary warm hex")
-    parser.add_argument("--seal-black", default="#12100E", help="Dark badge/footer hex")
+    parser.add_argument("--primary-color", "--primary-bg", dest="primary_bg", default="#1E242B", help="Primary dark background hex")
+    parser.add_argument("--card-bg", default="#2B3440", help="Card surface background hex")
+    parser.add_argument("--accent-color", default="#D9A441", help="Accent/border hex")
+    parser.add_argument("--secondary-color", "--kraft-color", dest="secondary_color", default="#E8DFD1", help="Packaging/secondary warm hex")
+    parser.add_argument("--seal-black", default="#14171A", help="Dark badge/footer hex")
+    parser.add_argument("--default-country", default="", help="ISO-2 target market country code (e.g. IN or US)")
+    parser.add_argument("--design-style", default="editorial_clean", choices=["editorial_clean", "dark_glow"], help="Default social card visual style")
     parser.add_argument("--currency-symbol", default="$", help="Currency symbol (default: $)")
     parser.add_argument("--currency-code", default="USD", help="ISO 4217 currency code (default: USD)")
     parser.add_argument("--free-shipping-threshold", type=float, default=50.0, help="Free-shipping threshold (default: 50)")
@@ -206,6 +208,8 @@ def main() -> int:
                 "tiktok": args.tiktok,
             },
             "language": args.language,
+            "default_country": args.default_country.strip().upper(),
+            "design_style": args.design_style,
             "signature_symbol": args.signature_symbol,
             "email": f"hello@{args.website.replace('https://', '').replace('http://', '').strip('/').split('/')[0]}",
             "whatsapp_phone": args.phone,
@@ -250,15 +254,15 @@ def main() -> int:
                     "danger": "#BE3732",
                     "danger_card": "#3A1614",
                 },
-                "brand_teal": {
-                    "label": "Storefront Complementary Palette",
-                    "bg": args.primary_bg,
-                    "card": args.card_bg,
+                "editorial_light": {
+                    "label": "Clean Studio Ivory & Charcoal",
+                    "bg": "#F4F1EA",
+                    "card": args.primary_bg,
                     "accent": args.accent_color,
-                    "accent_light": "#F3E5AB",
+                    "accent_light": "#F5E7C4",
                     "seal_bg": args.seal_black,
                     "text": "#FFFFFF",
-                    "text_muted": "#F1F5F4",
+                    "text_muted": "#2B3440",
                     "danger": "#BE3732",
                     "danger_card": "#3A1614",
                 },

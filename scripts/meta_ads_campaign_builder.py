@@ -1,18 +1,44 @@
-import os
-import re
+#!/usr/bin/env python3
+"""
+Official Meta Marketing API Campaign Builder (PAUSED Safety Mode)
+
+Hardened Guarantees:
+- Zero hardcoded US country default: resolves country from --countries -> brand/brand_tokens.json -> .env (DEFAULT_AD_COUNTRIES), failing loudly if unset.
+- Valid Meta Graph API targeting schema: human-readable region/interest notes are stored in blueprint['targeting_resolution_notes'], never injected as invalid keys into adset_payload['targeting'].
+- Deterministic compliance & placeholder URL guards via scripts/compliance_check.py.
+- Configurable Meta Graph API version + exponential-backoff retries via scripts/http_client.py.
+- Calls Meta API BEFORE writing outputs/meta_campaigns_registry.csv so real campaign_id (and optional adset_id via --push-adset) is persisted instead of 'READY'.
+"""
+from __future__ import annotations
+
+import argparse
 import csv
 import json
-import argparse
-import requests
-from datetime import datetime
+import os
+import re
+import sys
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional, Tuple
 
-from meta_catalog_manager import build_product_set_filter, discover_catalog_id, resolve_sku_group_ids
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+if SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, SCRIPT_DIR)
 
-GRAPH_URL = "https://graph.facebook.com/v21.0"
+from compliance_check import (  # noqa: E402
+    assert_copy_compliant,
+    assert_not_placeholder,
+    check_placeholder_value,
+)
+from http_client import meta_graph_url, request_with_retry  # noqa: E402
+from meta_catalog_manager import (  # noqa: E402
+    build_product_set_filter,
+    discover_catalog_id,
+    resolve_sku_group_ids,
+)
+
 CAMPAIGNS_CSV = "outputs/meta_campaigns_registry.csv"
 
-# Maps CTWA / RC / VC / LC / PC directly to Official Meta Marketing API Objectives & Optimization Goals
-CAMPAIGN_TYPE_MAP = {
+CAMPAIGN_TYPE_MAP: Dict[str, Dict[str, str]] = {
     "CTWA": {
         "label": "Click-to-WhatsApp Conversations Campaign (CTWA)",
         "objective": "OUTCOME_ENGAGEMENT",
@@ -82,9 +108,11 @@ PLACEMENT_PRESETS = {
     },
 }
 
+ISO_COUNTRY_RE = re.compile(r"^[A-Z]{2}$")
 
-def load_env(path=".env"):
-    env = {}
+
+def load_env(path: str = ".env") -> Dict[str, str]:
+    env: Dict[str, str] = {}
     if os.path.exists(path):
         with open(path, "r", encoding="utf-8") as f:
             for line in f:
@@ -95,11 +123,168 @@ def load_env(path=".env"):
     return env
 
 
-def is_video_file(path_str):
+def load_json_if_exists(path: str) -> Dict[str, Any]:
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def is_video_file(path_str: str) -> bool:
     return str(path_str).lower().endswith((".mp4", ".mov", ".m4v"))
 
 
-def check_store_pricing_gate():
+def resolve_target_countries(cli_countries: str, brand_tokens: Dict[str, Any], env: Dict[str, str]) -> List[str]:
+    """
+    Resolve ISO-2 target countries without ever silently defaulting to 'US'.
+    Order: --countries -> brand/brand_tokens.json (default_ad_countries / default_country) -> .env (DEFAULT_AD_COUNTRIES).
+    """
+    raw = (
+        (cli_countries or "").strip()
+        or str(brand_tokens.get("default_ad_countries") or brand_tokens.get("default_country") or "").strip()
+        or (env.get("DEFAULT_AD_COUNTRIES") or os.environ.get("DEFAULT_AD_COUNTRIES") or "").strip()
+    )
+    if not raw:
+        raise ValueError(
+            "Target country is required (no silent 'US' default). Pass --countries <ISO2> (e.g. --countries IN or --countries US), "
+            "set 'default_country' in brand/brand_tokens.json, or set DEFAULT_AD_COUNTRIES in local .env."
+        )
+    codes = [c.strip().upper() for c in raw.split(",") if c.strip()]
+    invalid = [c for c in codes if not ISO_COUNTRY_RE.match(c)]
+    if not codes or invalid:
+        raise ValueError(
+            f"Invalid ISO-3166-1 alpha-2 country code(s): {invalid or raw}. Expected 2-letter codes like 'IN' or 'US,CA'."
+        )
+    return codes
+
+
+def resolve_landing_url(
+    cli_url: str,
+    sku_id: str,
+    products_data: Dict[str, Any],
+    brand_tokens: Dict[str, Any],
+) -> str:
+    if (cli_url or "").strip():
+        return cli_url.strip()
+    for p in products_data.get("products", []):
+        if str(p.get("handle") or "") == sku_id or str(p.get("id") or "") == sku_id:
+            if p.get("product_url"):
+                return str(p["product_url"]).strip()
+    socials = brand_tokens.get("socials") or {}
+    storefront = str(socials.get("storefront") or socials.get("website") or brand_tokens.get("website") or "").strip()
+    if storefront:
+        return storefront
+    return "https://example-brand.com/collections/all"
+
+
+def build_clean_targeting_spec(
+    countries_list: List[str],
+    age_min: int,
+    age_max: int,
+    gender: str,
+    placements_key: str,
+    strict_audience: bool,
+    regions_text: str = "",
+    region_keys: str = "",
+    interests_text: str = "",
+    interest_ids: str = "",
+    exclude_purchasers_180d: bool = False,
+    excluded_audience_ids: str = "",
+    pixel_id: str = "",
+    catalog_mode: str = "none",
+    retargeting_days: int = 30,
+    product_set_id: str = "",
+) -> Tuple[Dict[str, Any], Dict[str, Any], str]:
+    """
+    Build a strictly valid Meta Graph API targeting spec plus separate human-readable resolution notes.
+    Never puts invented keys ('regions_requested', 'flexible_spec_interests_requested') inside targeting.
+    """
+    geo_locations: Dict[str, Any] = {"countries": countries_list}
+    resolution_notes: Dict[str, Any] = {}
+
+    parsed_region_keys = [rk.strip() for rk in (region_keys or "").split(",") if rk.strip()]
+    if parsed_region_keys:
+        geo_locations["regions"] = [{"key": rk} for rk in parsed_region_keys]
+
+    regions_list = [r.strip() for r in (regions_text or "").split(",") if r.strip()]
+    if regions_list:
+        resolution_notes["requested_region_names"] = regions_list
+        if not parsed_region_keys:
+            resolution_notes["region_resolution_hint"] = (
+                "Pass Meta numeric --region-keys (from Graph API /search?type=adgeolocation) to restrict delivery to sub-national regions; "
+                "until resolved, geo_locations targets the specified country code(s)."
+            )
+        geo_label = "_".join(r[:3].upper() for r in regions_list)
+    else:
+        geo_label = "_".join(countries_list)
+
+    placement_cfg = PLACEMENT_PRESETS[placements_key]
+    targeting_spec: Dict[str, Any] = {
+        "geo_locations": geo_locations,
+        "age_min": age_min,
+        "age_max": age_max,
+        "genders": GENDER_MAP[gender],
+        "publisher_platforms": placement_cfg["publisher_platforms"],
+        "facebook_positions": placement_cfg["facebook_positions"],
+        "instagram_positions": placement_cfg["instagram_positions"],
+        "targeting_automation": {"advantage_audience": 0 if strict_audience else 1},
+    }
+
+    parsed_interest_ids = [iid.strip() for iid in (interest_ids or "").split(",") if iid.strip()]
+    if parsed_interest_ids:
+        targeting_spec["flexible_spec"] = [{"interests": [{"id": iid} for iid in parsed_interest_ids]}]
+
+    interests_list = [i.strip() for i in (interests_text or "").split(",") if i.strip()]
+    if interests_list:
+        resolution_notes["requested_interest_keywords"] = interests_list
+        if not parsed_interest_ids:
+            resolution_notes["interest_resolution_hint"] = (
+                "Pass Meta numeric --interest-ids (from Graph API /search?type=adinterest) to include flexible_spec interests in live API calls."
+            )
+
+    parsed_excl_ids = [aid.strip() for aid in (excluded_audience_ids or "").split(",") if aid.strip()]
+    if parsed_excl_ids:
+        targeting_spec["excluded_custom_audiences"] = [{"id": aid} for aid in parsed_excl_ids]
+    if exclude_purchasers_180d:
+        resolution_notes["excluded_custom_audiences_blueprint"] = [
+            {
+                "name": "Website_Purchasers_180d",
+                "rule": {"event": "Purchase", "retention_days": 180, "pixel_id": pixel_id or "<META_PIXEL_ID>"},
+            },
+            {
+                "name": "Offline_CRM_And_Website_SHA256_Purchasers",
+                "rule": {"customer_file_source": "USER_PROVIDED_ONLY", "hash_format": "SHA256_PHONE_E164"},
+            },
+        ]
+        if not parsed_excl_ids:
+            resolution_notes["exclusion_resolution_hint"] = (
+                "Pass --excluded-audience-ids <CUSTOM_AUDIENCE_ID,...> to attach live Custom Audience exclusions to the AdSet."
+            )
+
+    if catalog_mode == "retargeting":
+        lookback_sec = retargeting_days * 86400
+        pset_ref = product_set_id or "<META_PRODUCT_SET_ID>"
+        targeting_spec["product_audience_specs"] = [
+            {
+                "product_set_id": pset_ref,
+                "inclusions": [
+                    {"retention_seconds": lookback_sec, "rule": {"event": {"eq": "ViewContent"}}},
+                    {"retention_seconds": lookback_sec, "rule": {"event": {"eq": "AddToCart"}}},
+                ],
+                "exclusions": [
+                    {"retention_seconds": lookback_sec, "rule": {"event": {"eq": "Purchase"}}},
+                ],
+            }
+        ]
+
+    return targeting_spec, resolution_notes, geo_label
+
+
+def check_store_pricing_gate() -> Dict[str, Any]:
     """Inspect brand/products.json for inverted compare_at_price bugs before launching campaigns."""
     if not os.path.exists("brand/products.json"):
         return {"checked": False, "pricing_bugs_count": 0, "bugs": []}
@@ -113,7 +298,7 @@ def check_store_pricing_gate():
     }
 
 
-def validate_no_price_mention(texts):
+def validate_no_price_mention(texts: Dict[str, str]) -> None:
     """Ensure no price strings or currency figures appear in ad copy when --no-price-mention is set."""
     price_re = re.compile(r"(?:₹|\$|€|£|\bRs\.?\s*\d+|\bINR\s*\d+|\bUSD\s*\d+|\bEUR\s*\d+|\bGBP\s*\d+|\bMRP\b)", re.I)
     violations = []
@@ -127,14 +312,9 @@ def validate_no_price_mention(texts):
         )
 
 
-def build_carousel_cards(args, default_cta):
-    """
-    Builds 2 to 10 carousel cards from either:
-      1. --carousel-json (file path or inline JSON string)
-      2. --carousel-media (comma-separated paths) + --carousel-headlines / --carousel-descriptions / --carousel-links (pipe-separated)
-      3. Dynamic products from brand/products.json (with generic fallback sequence)
-    """
-    cards = []
+def build_carousel_cards(args: argparse.Namespace, default_cta: str, landing_url: str) -> List[Dict[str, Any]]:
+    """Build 2 to 10 carousel cards without introducing hardcoded example-brand.com links when a real landing_url is set."""
+    cards: List[Dict[str, Any]] = []
 
     if args.carousel_json:
         if os.path.exists(args.carousel_json):
@@ -144,15 +324,18 @@ def build_carousel_cards(args, default_cta):
             raw_cards = json.loads(args.carousel_json)
         for idx, c in enumerate(raw_cards, 1):
             m_path = c.get("media_path", args.media_path)
-            cards.append({
-                "card_index": idx,
-                "media_type": "VIDEO" if is_video_file(m_path) else "IMAGE",
-                "local_media_path": m_path,
-                "name": c.get("headline", f"{args.headline} ({idx})"),
-                "description": c.get("description", args.description),
-                "link": c.get("link", args.landing_url),
-                "call_to_action": {"type": c.get("cta_type", default_cta), "value": {"link": c.get("link", args.landing_url)}},
-            })
+            c_link = c.get("link") or landing_url
+            cards.append(
+                {
+                    "card_index": idx,
+                    "media_type": "VIDEO" if is_video_file(m_path) else "IMAGE",
+                    "local_media_path": m_path,
+                    "name": c.get("headline", f"{args.headline} ({idx})"),
+                    "description": c.get("description", args.description),
+                    "link": c_link,
+                    "call_to_action": {"type": c.get("cta_type", default_cta), "value": {"link": c_link}},
+                }
+            )
     elif args.carousel_media:
         media_list = [m.strip() for m in args.carousel_media.split(",") if m.strip()]
         headlines = [h.strip() for h in args.carousel_headlines.split("|")] if args.carousel_headlines else []
@@ -160,18 +343,20 @@ def build_carousel_cards(args, default_cta):
         links = [l.strip() for l in args.carousel_links.split("|")] if args.carousel_links else []
 
         for idx, m_path in enumerate(media_list):
-            card_link = links[idx] if idx < len(links) else args.landing_url
-            cards.append({
-                "card_index": idx + 1,
-                "media_type": "VIDEO" if is_video_file(m_path) else "IMAGE",
-                "local_media_path": m_path,
-                "name": headlines[idx] if idx < len(headlines) else f"{args.headline} — Card {idx + 1}",
-                "description": descriptions[idx] if idx < len(descriptions) else args.description,
-                "link": card_link,
-                "call_to_action": {"type": default_cta, "value": {"link": card_link}},
-            })
+            card_link = links[idx] if idx < len(links) and links[idx] else landing_url
+            cards.append(
+                {
+                    "card_index": idx + 1,
+                    "media_type": "VIDEO" if is_video_file(m_path) else "IMAGE",
+                    "local_media_path": m_path,
+                    "name": headlines[idx] if idx < len(headlines) else f"{args.headline} — Card {idx + 1}",
+                    "description": descriptions[idx] if idx < len(descriptions) else args.description,
+                    "link": card_link,
+                    "call_to_action": {"type": default_cta, "value": {"link": card_link}},
+                }
+            )
     else:
-        default_slides = []
+        default_slides: List[Dict[str, str]] = []
         if os.path.exists("brand/products.json"):
             try:
                 with open("brand/products.json", "r", encoding="utf-8") as f:
@@ -181,17 +366,24 @@ def build_carousel_cards(args, default_cta):
                         continue
                     title = p.get("title") or p.get("name") or f"Product {idx + 1}"
                     handle = p.get("handle") or p.get("id") or f"product-{idx + 1}"
+                    p_url = str(p.get("product_url") or "").strip()
+                    # Prefer explicit CLI landing_url domain if product_url in template is still a placeholder
+                    if not p_url or (check_placeholder_value(p_url, field_name="product_url", expect_url=True) and not check_placeholder_value(landing_url, field_name="landing_url", expect_url=True)):
+                        base_root = landing_url.split("/products/")[0].split("/collections/")[0].rstrip("/")
+                        p_url = f"{base_root}/products/{handle}"
                     media_img = (
                         args.media_path
                         if idx % 2 == 0
                         else "outputs/example_campaign/design_3_trend_ritual.png"
                     )
-                    default_slides.append({
-                        "media_path": media_img,
-                        "headline": title,
-                        "description": (p.get("product_type") or "Clean Everyday Essential") + " | No Artificial Fillers",
-                        "link": p.get("product_url") or f"{args.landing_url.rstrip('/')}/{handle}",
-                    })
+                    default_slides.append(
+                        {
+                            "media_path": media_img,
+                            "headline": title,
+                            "description": (p.get("product_type") or "Clean Everyday Essential") + " | No Artificial Fillers",
+                            "link": p_url,
+                        }
+                    )
             except Exception:
                 default_slides = []
 
@@ -201,44 +393,35 @@ def build_carousel_cards(args, default_cta):
                     "media_path": "outputs/example_campaign/design_1_standard.png",
                     "headline": "Complete Daily Care Routine",
                     "description": "Clean Actives | Everyday Safe Formula",
-                    "link": args.landing_url,
+                    "link": landing_url,
                 },
                 {
                     "media_path": "outputs/example_campaign/design_2_trend_mistake.png",
-                    "headline": "Step 1: Hero Product A",
+                    "headline": "Step 1: Core Formula",
                     "description": "Deep Nourishment & Targeted Support",
-                    "link": "https://example-brand.com/products/hero-product-a",
+                    "link": landing_url,
                 },
                 {
                     "media_path": "outputs/example_campaign/design_3_trend_ritual.png",
-                    "headline": "Step 2: Daily Essential B",
+                    "headline": "Step 2: Daily Cleanser",
                     "description": "Gentle Daily Cleanser & Balance",
-                    "link": "https://example-brand.com/products/daily-essential-b",
-                },
-                {
-                    "media_path": "outputs/example_campaign/design_1_standard.png",
-                    "headline": "Step 3: Targeted Care Formula",
-                    "description": "Dermatologically Tested Actives",
-                    "link": args.landing_url,
-                },
-                {
-                    "media_path": "outputs/example_campaign/design_3_trend_ritual.png",
-                    "headline": "Step 4: Restorative Night Care",
-                    "description": "Overnight Barrier Repair",
-                    "link": args.landing_url,
+                    "link": landing_url,
                 },
             ]
 
         for idx, s in enumerate(default_slides[:10], 1):
-            cards.append({
-                "card_index": idx,
-                "media_type": "VIDEO" if is_video_file(s["media_path"]) else "IMAGE",
-                "local_media_path": s["media_path"],
-                "name": s["headline"],
-                "description": s["description"],
-                "link": s.get("link", args.landing_url),
-                "call_to_action": {"type": default_cta, "value": {"link": s.get("link", args.landing_url)}},
-            })
+            c_link = s.get("link") or landing_url
+            cards.append(
+                {
+                    "card_index": idx,
+                    "media_type": "VIDEO" if is_video_file(s["media_path"]) else "IMAGE",
+                    "local_media_path": s["media_path"],
+                    "name": s["headline"],
+                    "description": s["description"],
+                    "link": c_link,
+                    "call_to_action": {"type": default_cta, "value": {"link": c_link}},
+                }
+            )
 
     if len(cards) < 2 or len(cards) > 10:
         raise ValueError(f"Meta Carousel Ads require between 2 and 10 cards (got {len(cards)}).")
@@ -247,17 +430,18 @@ def build_carousel_cards(args, default_cta):
 
 
 def build_single_creative_payload(
-    campaign_name,
-    ad_format,
-    args,
-    spec,
-    page_id,
-    ig_user_id,
-    product_set_id,
-    catalog_mode,
-    ref_suffix="",
-):
-    """Build a single Ad Creative payload (CAROUSEL, VIDEO, STATIC, or CATALOG) with URL tags or CTWA greeting."""
+    campaign_name: str,
+    ad_format: str,
+    args: argparse.Namespace,
+    spec: Dict[str, str],
+    landing_url: str,
+    page_id: str,
+    ig_user_id: str,
+    product_set_id: str,
+    catalog_mode: str,
+    ref_suffix: str = "",
+) -> Tuple[Dict[str, Any], str, List[str]]:
+    """Build a single Ad Creative payload and return (payload, summary, urls_used)."""
     is_ctwa = args.type == "CTWA"
     url_tags = args.url_tags if not is_ctwa else ""
     ref_code = f"{args.wa_ref_code}{ref_suffix}" if is_ctwa else ""
@@ -286,23 +470,24 @@ def build_single_creative_payload(
                 "page_id": page_id or "<FB_PAGE_ID>",
                 "instagram_actor_id": ig_user_id or "<IG_USER_ID>",
                 "template_data": {
-                    "link": args.landing_url,
+                    "link": landing_url,
                     "message": args.primary_text,
                     "name": "{{product.name}}",
                     "description": "" if args.no_price_mention else "{{product.current_price}}",
                     "multi_share_end_card": False,
-                    "call_to_action": {"type": spec["cta_type"], "value": {"link": args.landing_url}},
+                    "call_to_action": {"type": spec["cta_type"], "value": {"link": landing_url}},
                 },
             },
         }
-        summary = f"CATALOG({catalog_mode}): set={product_set_id or 'ALL'}"
-        return payload, summary
+        return payload, f"CATALOG({catalog_mode}): set={product_set_id or 'ALL'}", [landing_url]
 
     if ad_format == "carousel":
-        cards = build_carousel_cards(args, spec["cta_type"])
+        cards = build_carousel_cards(args, spec["cta_type"], landing_url)
         child_attachments = []
+        urls_used = [landing_url]
         for c in cards:
-            attachment = {
+            urls_used.append(c["link"])
+            attachment: Dict[str, Any] = {
                 "link": c["link"],
                 "name": c["name"],
                 "description": c["description"],
@@ -326,7 +511,7 @@ def build_single_creative_payload(
                 "page_id": page_id or "<FB_PAGE_ID>",
                 "instagram_actor_id": ig_user_id or "<IG_USER_ID>",
                 "link_data": {
-                    "link": args.landing_url,
+                    "link": landing_url,
                     "message": args.primary_text,
                     "child_attachments": child_attachments,
                     "multi_share_optimized": not args.lock_card_order,
@@ -335,8 +520,7 @@ def build_single_creative_payload(
                 },
             },
         }
-        summary = f"CAROUSEL({len(cards)} cards)"
-        return payload, summary
+        return payload, f"CAROUSEL({len(cards)} cards)", urls_used
 
     if ad_format == "video":
         vpath = args.video_media_path if args.ad_pack == "unified_3ad" else args.media_path
@@ -356,13 +540,12 @@ def build_single_creative_payload(
                     "link_description": args.description,
                     "call_to_action": {
                         "type": spec["cta_type"],
-                        "value": {"link": args.landing_url},
+                        "value": {"link": landing_url},
                     },
                 },
             },
         }
-        summary = f"VIDEO: {vpath}"
-        return payload, summary
+        return payload, f"VIDEO: {vpath}", [landing_url]
 
     spath = args.static_media_path if args.ad_pack == "unified_3ad" else args.media_path
     payload = {
@@ -376,7 +559,7 @@ def build_single_creative_payload(
             "instagram_actor_id": ig_user_id or "<IG_USER_ID>",
             "link_data": {
                 "image_hash": "<UPLOADED_IMAGE_HASH>",
-                "link": args.landing_url,
+                "link": landing_url,
                 "message": args.primary_text,
                 "name": args.headline,
                 "description": args.description,
@@ -384,47 +567,51 @@ def build_single_creative_payload(
             },
         },
     }
-    summary = f"STATIC: {spath}"
-    return payload, summary
+    return payload, f"STATIC: {spath}", [landing_url]
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Official Meta Marketing API Campaign Builder for CTWA (WhatsApp Conversations), LC (Website LPV), PC (Conversions), VC, and RC campaigns in PAUSED review mode."
+        description="Official Meta Marketing API Campaign Builder (PAUSED review mode with compliance, URL, and country gates)."
     )
-    parser.add_argument("--type", required=True, choices=["CTWA", "RC", "VC", "LC", "PC"], help="Campaign type: CTWA (WhatsApp Conversations), LC (Website LPV), PC (Purchase/ViewContent), VC, RC")
-    parser.add_argument("--ad-pack", default="single", choices=["single", "unified_3ad"], help="single = 1 creative format; unified_3ad = 1 Multi-Product Carousel + 1 Video Reel + 1 Hero Static inside 1 Focused Ad Set")
-    parser.add_argument("--format", default="static", choices=["static", "video", "carousel", "catalog"], help="Ad creative format when --ad-pack=single")
+    parser.add_argument("--type", required=True, choices=["CTWA", "RC", "VC", "LC", "PC"])
+    parser.add_argument("--ad-pack", default="single", choices=["single", "unified_3ad"])
+    parser.add_argument("--format", default="static", choices=["static", "video", "carousel", "catalog"])
     parser.add_argument("--sku-id", default="hero-product-a")
     parser.add_argument("--product-name", default="Hero Product A")
-    parser.add_argument("--daily-budget", "--daily-budget-inr", dest="daily_budget_inr", type=int, default=50, help="Daily budget in brand currency (default: 50)")
-    parser.add_argument("--media-path", default="outputs/example_campaign/design_1_standard.png", help="Media path for single static or video format")
-    parser.add_argument("--video-media-path", default="outputs/example_campaign/reel_1_simple_motion.mp4", help="Video Reel path for unified_3ad pack")
-    parser.add_argument("--static-media-path", default="outputs/example_campaign/design_1_standard.png", help="Static Hero path for unified_3ad pack")
+    parser.add_argument("--daily-budget", "--daily-budget-inr", dest="daily_budget", type=int, default=50, help="Daily budget in brand currency (default: 50)")
+    parser.add_argument("--media-path", default="outputs/example_campaign/design_1_standard.png")
+    parser.add_argument("--video-media-path", default="outputs/example_campaign/reel_1_simple_motion.mp4")
+    parser.add_argument("--static-media-path", default="outputs/example_campaign/design_1_standard.png")
     parser.add_argument("--headline", default="Clean, Effective Daily Care Routine")
     parser.add_argument("--primary-text", default="Ready to upgrade your daily routine? Switch to clean, clinical-grade formulas crafted for visible daily results.")
     parser.add_argument("--description", default="Clean Formula — Dermatologically Tested & Everyday Safe")
-    parser.add_argument("--landing-url", default="https://example-brand.com/collections/all")
+    parser.add_argument("--landing-url", default="", help="Destination URL (defaults to SKU product_url or brand storefront URL)")
 
     # Tracking, WhatsApp CTWA & Zero-Price-Mention arguments
-    parser.add_argument("--no-price-mention", action="store_true", help="Enforce Zero Price Mention rule on ad copy and headlines")
-    parser.add_argument("--url-tags", default="utm_source=meta&utm_medium=paid&utm_campaign={{campaign.id}}&utm_content={{ad.id}}", help="URL parameters appended to Website LC/PC ads for Ad-ID attribution")
-    parser.add_argument("--wa-ref-code", default="WA", help="Base [Ref: ...] code embedded in pre-filled WhatsApp CTWA messages")
-    parser.add_argument("--wa-greeting", default="Hi! I saw your ad and would like help choosing the right routine.", help="Pre-filled WhatsApp greeting message for CTWA ads")
-    parser.add_argument("--wa-icebreakers", default="Help me choose a routine (Hero Product A)|Daily care essentials (Daily Essential B)|Bundle & shipping questions", help="Pipe-separated (|) 3 one-tap WhatsApp icebreaker prompts")
-    parser.add_argument("--conversion-event", default="PURCHASE", choices=["PURCHASE", "VIEW_CONTENT", "ADD_TO_CART", "INITIATE_CHECKOUT"], help="Conversion event for PC campaigns")
+    parser.add_argument("--no-price-mention", action="store_true")
+    parser.add_argument("--url-tags", default="utm_source=meta&utm_medium=paid&utm_campaign={{campaign.id}}&utm_content={{ad.id}}")
+    parser.add_argument("--wa-ref-code", default="WA")
+    parser.add_argument("--wa-greeting", default="Hi! I saw your ad and would like help choosing the right routine.")
+    parser.add_argument("--wa-icebreakers", default="Help me choose a routine|Daily care essentials|Bundle & shipping questions")
+    parser.add_argument("--conversion-event", default="PURCHASE", choices=["PURCHASE", "VIEW_CONTENT", "ADD_TO_CART", "INITIATE_CHECKOUT"])
 
-    # Shopify / Meta Product Catalog & Product Set arguments
-    parser.add_argument("--catalog-id", default="", help="Meta Product Catalog ID")
-    parser.add_argument("--product-set-id", default="", help="Existing Meta Product Set ID")
-    parser.add_argument("--product-set-skus", default="", help="Comma-separated SKU handles/IDs from brand/products.json")
-    parser.add_argument("--product-set-name", default="", help="Name for a new Product Set")
+    # Catalog & API Staging controls
+    parser.add_argument("--catalog-id", default="")
+    parser.add_argument("--product-set-id", default="")
+    parser.add_argument("--product-set-skus", default="")
+    parser.add_argument("--product-set-name", default="")
     parser.add_argument("--catalog-mode", default="none", choices=["none", "prospecting", "retargeting"])
     parser.add_argument("--retargeting-days", type=int, default=30)
-    parser.add_argument("--stage-only", action="store_true", help="Save blueprint and registry locally without calling Meta Campaigns POST API")
-    parser.add_argument("--ignore-pricing-bugs", action="store_true", help="Bypass the pre-launch Shopify compare_at_price bug gate when pushing to Meta API")
+    parser.add_argument("--stage-only", action="store_true", help="Save blueprint and registry locally without calling Meta Graph API")
+    parser.add_argument("--push-adset", action="store_true", help="Also create the PAUSED AdSet on Meta after creating the PAUSED Campaign")
+    parser.add_argument("--ignore-pricing-bugs", action="store_true")
 
-    # Carousel-specific arguments
+    # Compliance waiver controls
+    parser.add_argument("--allow-compliance-waiver", action="store_true", help="Explicitly waive deterministic compliance errors with --waiver-reason")
+    parser.add_argument("--waiver-reason", default="", help="Logged reason when --allow-compliance-waiver is set")
+
+    # Carousel arguments
     parser.add_argument("--carousel-media", default="")
     parser.add_argument("--carousel-headlines", default="")
     parser.add_argument("--carousel-descriptions", default="")
@@ -432,26 +619,39 @@ def main():
     parser.add_argument("--carousel-json", default="")
     parser.add_argument("--lock-card-order", action="store_true")
 
-    # Audience, Geography, Placement & Exclusion arguments
-    parser.add_argument("--countries", default="US", help="Comma-separated ISO country codes (default: US)")
-    parser.add_argument("--regions", default="", help="Comma-separated state/region names (e.g., 'California,New York,Texas'); empty = Nationwide")
+    # Audience, Geography (no silent US default!), Placement & Exclusion arguments
+    parser.add_argument("--countries", default="", help="Comma-separated ISO-2 country codes (e.g. IN or US). Required unless configured in brand_tokens.json or .env")
+    parser.add_argument("--regions", default="", help="Human-readable state/region names stored in blueprint notes")
+    parser.add_argument("--region-keys", default="", help="Comma-separated Meta numeric geo region keys for live AdSet geo_locations.regions")
     parser.add_argument("--age-min", type=int, default=25)
     parser.add_argument("--age-max", type=int, default=55)
     parser.add_argument("--gender", default="women", choices=["all", "women", "men"])
-    parser.add_argument("--placements", default="open_all_with_stories", choices=list(PLACEMENT_PRESETS.keys()), help="Placement preset (default: open_all_with_stories)")
-    parser.add_argument("--exclude-purchasers-180d", action="store_true", help="Exclude Website Purchasers (180d) + SHA-256 Buyers Custom Audience")
-    parser.add_argument("--interests", default="")
+    parser.add_argument("--placements", default="open_all_with_stories", choices=list(PLACEMENT_PRESETS.keys()))
+    parser.add_argument("--exclude-purchasers-180d", action="store_true")
+    parser.add_argument("--excluded-audience-ids", default="", help="Comma-separated Meta Custom Audience IDs to exclude")
+    parser.add_argument("--interests", default="", help="Human-readable interest keywords stored in blueprint notes")
+    parser.add_argument("--interest-ids", default="", help="Comma-separated Meta numeric interest IDs for live AdSet flexible_spec")
     parser.add_argument("--strict-audience", action="store_true")
 
     args = parser.parse_args()
+    env = load_env()
+    brand_tokens = load_json_if_exists("brand/brand_tokens.json")
+    products_data = load_json_if_exists("brand/products.json")
+    graph_base = meta_graph_url(env)
 
-    # Step 0: Check Store Pricing Gate & Zero-Price-Mention Rule
+    # Gate 1: Target Countries (never silently default to US)
+    countries_list = resolve_target_countries(args.countries, brand_tokens, env)
+
+    # Gate 2: Resolve Landing URL
+    landing_url = resolve_landing_url(args.landing_url, args.sku_id, products_data, brand_tokens)
+
+    # Gate 3: Store Pricing Gate
     pricing_gate = check_store_pricing_gate()
     if pricing_gate["pricing_bugs_count"] > 0:
         print(
-            f"[PRE-FLIGHT GATE WARNING] brand/products.json currently reports {pricing_gate['pricing_bugs_count']} "
+            f"[PRE-FLIGHT GATE WARNING] brand/products.json reports {pricing_gate['pricing_bugs_count']} "
             "inverted compare_at_price SKU(s) on Shopify! Fix prices in Shopify Admin and run "
-            "'shopify_connector.py --action sync-products' before activating ads."
+            "'shopify_connector.py --action sync-catalog' before activating ads."
         )
         if not args.stage_only and not args.ignore_pricing_bugs:
             raise RuntimeError(
@@ -459,18 +659,29 @@ def main():
                 "inverted compare_at_price bugs. Pass --stage-only to stage locally, or fix Shopify prices first."
             )
 
+    # Gate 4: Zero-Price-Mention Rule (optional)
+    texts_to_check = {
+        "headline": args.headline,
+        "primary_text": args.primary_text,
+        "description": args.description,
+        "wa_greeting": args.wa_greeting if args.type == "CTWA" else "",
+        "wa_icebreakers": args.wa_icebreakers if args.type == "CTWA" else "",
+        "carousel_headlines": args.carousel_headlines,
+        "carousel_descriptions": args.carousel_descriptions,
+    }
     if args.no_price_mention:
-        texts_to_check = {
-            "headline": args.headline,
-            "primary_text": args.primary_text,
-            "description": args.description,
-            "carousel_headlines": args.carousel_headlines,
-            "carousel_descriptions": args.carousel_descriptions,
-        }
         validate_no_price_mention(texts_to_check)
 
+    # Gate 5: Deterministic Ad Copy Compliance Check (#6)
+    combined_copy = "\n".join(v for v in texts_to_check.values() if v)
+    compliance_report = assert_copy_compliant(
+        combined_copy,
+        context=f"Meta Ads ({args.type})",
+        allow_waiver=args.allow_compliance_waiver,
+        waiver_reason=args.waiver_reason,
+    )
+
     spec = CAMPAIGN_TYPE_MAP[args.type]
-    env = load_env()
     token = env.get("META_ACCESS_TOKEN", "")
     ad_account_id = env.get("META_AD_ACCOUNT_ID", "")
     page_id = env.get("FB_PAGE_ID", "")
@@ -492,7 +703,8 @@ def main():
     use_catalog = (ad_format == "catalog") or (catalog_mode != "none") or bool(args.product_set_id) or bool(args.product_set_skus)
 
     catalog_id = args.catalog_id or env.get("META_CATALOG_ID", "")
-    if use_catalog and not catalog_id and token and not token.startswith("YOUR_"):
+    has_live_creds = bool(token and not token.startswith("YOUR_") and ad_account_id and not ad_account_id.startswith("act_YOUR"))
+    if use_catalog and not catalog_id and has_live_creds:
         try:
             catalog_id = discover_catalog_id(token, env, "")
         except Exception:
@@ -500,128 +712,117 @@ def main():
     catalog_id = catalog_id or "<META_CATALOG_ID>"
 
     prefix = env.get("CAMPAIGN_PREFIX", "BMS")
+    now_utc = datetime.now(timezone.utc)
     staged_product_set = None
     product_set_id = args.product_set_id
     if args.product_set_skus and not product_set_id:
         gids, matched, missing = resolve_sku_group_ids(args.product_set_skus)
         if missing:
             raise KeyError(f"Unrecognized SKUs in --product-set-skus: {missing}")
-        set_name = args.product_set_name or f"{prefix}_Set_{args.sku_id}_{datetime.now().strftime('%Y%m%d')}"
+        set_name = args.product_set_name or f"{prefix}_Set_{args.sku_id}_{now_utc.strftime('%Y%m%d')}"
         staged_product_set = {"name": set_name, "matched_skus": matched, "filter": build_product_set_filter(gids)}
-        if not args.stage_only and token and not token.startswith("YOUR_") and not catalog_id.startswith("<"):
-            ps_res = requests.post(
-                f"{GRAPH_URL}/{catalog_id}/product_sets",
+        if not args.stage_only and has_live_creds and not catalog_id.startswith("<"):
+            ps_resp = request_with_retry(
+                "POST",
+                f"{graph_base}/{catalog_id}/product_sets",
                 data={"name": set_name, "filter": json.dumps(staged_product_set["filter"]), "access_token": token},
                 timeout=20,
-            ).json()
-            product_set_id = ps_res.get("id", "<NEW_PRODUCT_SET_ID>")
+            )
+            ps_res = ps_resp.json()
+            if not ps_res.get("id"):
+                raise RuntimeError(f"Meta Product Set creation failed: {ps_res}")
+            product_set_id = str(ps_res["id"])
             staged_product_set["created_id"] = product_set_id
             print(f"[API] Created Product Set '{set_name}' -> {product_set_id}")
         else:
             product_set_id = f"<STAGED_PRODUCT_SET:{set_name}>"
 
     os.makedirs("outputs", exist_ok=True)
-    campaign_name = f"{prefix}_{args.type}_{ad_format.upper()}_{args.product_name.replace(' ', '_')}_{datetime.now().strftime('%Y%m%d')}"
-    budget_minor = args.daily_budget_inr * 100
+    campaign_name = f"{prefix}_{args.type}_{ad_format.upper()}_{args.product_name.replace(' ', '_')}_{now_utc.strftime('%Y%m%d')}"
+    budget_minor = args.daily_budget * 100
 
-    # Build Audience & Geo Targeting spec
-    countries_list = [c.strip().upper() for c in args.countries.split(",") if c.strip()]
-    regions_list = [r.strip() for r in args.regions.split(",") if r.strip()]
-    geo_locations = {"countries": countries_list}
-    if regions_list:
-        geo_locations["regions_requested"] = regions_list
-        geo_label = "_".join(r[:3].upper() for r in regions_list)
-    else:
-        geo_label = "_".join(countries_list)
+    # Build clean Meta targeting spec + resolution notes (#8)
+    targeting_spec, targeting_resolution_notes, geo_label = build_clean_targeting_spec(
+        countries_list=countries_list,
+        age_min=args.age_min,
+        age_max=args.age_max,
+        gender=args.gender,
+        placements_key=args.placements,
+        strict_audience=args.strict_audience,
+        regions_text=args.regions,
+        region_keys=args.region_keys,
+        interests_text=args.interests,
+        interest_ids=args.interest_ids,
+        exclude_purchasers_180d=args.exclude_purchasers_180d,
+        excluded_audience_ids=args.excluded_audience_ids,
+        pixel_id=pixel_id,
+        catalog_mode=catalog_mode,
+        retargeting_days=args.retargeting_days,
+        product_set_id=product_set_id,
+    )
 
-    placement_cfg = PLACEMENT_PRESETS[args.placements]
-    targeting_spec = {
-        "geo_locations": geo_locations,
-        "age_min": args.age_min,
-        "age_max": args.age_max,
-        "genders": GENDER_MAP[args.gender],
-        "publisher_platforms": placement_cfg["publisher_platforms"],
-        "facebook_positions": placement_cfg["facebook_positions"],
-        "instagram_positions": placement_cfg["instagram_positions"],
-        "targeting_automation": {"advantage_audience": 0 if args.strict_audience else 1},
-    }
-    if args.interests:
-        targeting_spec["flexible_spec_interests_requested"] = [i.strip() for i in args.interests.split(",") if i.strip()]
-
-    if args.exclude_purchasers_180d:
-        targeting_spec["excluded_custom_audiences"] = [
-            {
-                "name": "Website_Purchasers_180d",
-                "rule": {"event": "Purchase", "retention_days": 180, "pixel_id": pixel_id or "<META_PIXEL_ID>"},
-            },
-            {
-                "name": "Offline_CRM_And_Website_SHA256_Purchasers",
-                "rule": {"customer_file_source": "USER_PROVIDED_ONLY", "hash_format": "SHA256_PHONE_E164"},
-            },
-        ]
-
-    if catalog_mode == "retargeting":
-        lookback_sec = args.retargeting_days * 86400
-        pset_ref = product_set_id or "<META_PRODUCT_SET_ID>"
-        targeting_spec["product_audience_specs"] = [{
-            "product_set_id": pset_ref,
-            "inclusions": [
-                {"retention_seconds": lookback_sec, "rule": {"event": {"eq": "ViewContent"}}},
-                {"retention_seconds": lookback_sec, "rule": {"event": {"eq": "AddToCart"}}},
-            ],
-            "exclusions": [
-                {"retention_seconds": lookback_sec, "rule": {"event": {"eq": "Purchase"}}},
-            ],
-        }]
-
-    adset_payload = {
+    adset_payload: Dict[str, Any] = {
         "name": f"{campaign_name}_AdSet_{geo_label}_{args.gender.upper()}_{args.age_min}_{args.age_max}",
         "daily_budget": budget_minor,
-        " destination_type": spec.get("destination_type", "WEBSITE"),
         "destination_type": spec.get("destination_type", "WEBSITE"),
         "billing_event": spec["billing_event"],
         "optimization_goal": spec["optimization_goal"],
         "status": "PAUSED",
         "targeting": targeting_spec,
     }
-    adset_payload.pop(" destination_type", None)
 
     if args.type == "CTWA":
         adset_payload["promoted_object"] = {"page_id": page_id or "<FB_PAGE_ID>"}
     elif args.type == "PC":
-        adset_promoted = {
+        adset_promoted: Dict[str, Any] = {
             "pixel_id": pixel_id or "<META_PIXEL_ID>",
             "custom_event_type": args.conversion_event,
         }
-        if product_set_id:
+        if product_set_id and not product_set_id.startswith("<"):
             adset_promoted["product_set_id"] = product_set_id
         adset_payload["promoted_object"] = adset_promoted
-    elif product_set_id:
+    elif product_set_id and not product_set_id.startswith("<"):
         adset_payload["promoted_object"] = {"product_set_id": product_set_id}
 
     # Build Creative Payload(s)
+    all_urls_used: List[str] = []
     if args.ad_pack == "unified_3ad":
-        c_car, s_car = build_single_creative_payload(
-            campaign_name, "carousel", args, spec, page_id, ig_user_id, product_set_id, catalog_mode, ref_suffix="-C1"
+        c_car, s_car, u_car = build_single_creative_payload(
+            campaign_name, "carousel", args, spec, landing_url, page_id, ig_user_id, product_set_id, catalog_mode, ref_suffix="-C1"
         )
-        c_vid, s_vid = build_single_creative_payload(
-            campaign_name, "video", args, spec, page_id, ig_user_id, product_set_id, catalog_mode, ref_suffix="-V1"
+        c_vid, s_vid, u_vid = build_single_creative_payload(
+            campaign_name, "video", args, spec, landing_url, page_id, ig_user_id, product_set_id, catalog_mode, ref_suffix="-V1"
         )
-        c_sta, s_sta = build_single_creative_payload(
-            campaign_name, "static", args, spec, page_id, ig_user_id, product_set_id, catalog_mode, ref_suffix="-S1"
+        c_sta, s_sta, u_sta = build_single_creative_payload(
+            campaign_name, "static", args, spec, landing_url, page_id, ig_user_id, product_set_id, catalog_mode, ref_suffix="-S1"
         )
-        creative_payload = {
+        all_urls_used.extend(u_car + u_vid + u_sta)
+        creative_payload: Dict[str, Any] = {
             "ad_pack_mode": "UNIFIED_3_AD_PACK_IN_1_ADSET",
             "no_price_mention": bool(args.no_price_mention),
             "ads": [c_car, c_vid, c_sta],
         }
         media_summary = f"UNIFIED_3AD: {s_car} | {s_vid} | {s_sta}"
     else:
-        creative_payload, media_summary = build_single_creative_payload(
-            campaign_name, ad_format, args, spec, page_id, ig_user_id, product_set_id, catalog_mode, ref_suffix="-A1"
+        creative_payload, media_summary, u_single = build_single_creative_payload(
+            campaign_name, ad_format, args, spec, landing_url, page_id, ig_user_id, product_set_id, catalog_mode, ref_suffix="-A1"
         )
+        all_urls_used.extend(u_single)
 
-    campaign_payload = {
+    # Gate 6: Placeholder URL / Token Guard (#7)
+    placeholder_warnings: List[str] = []
+    for idx, u in enumerate(sorted(set(all_urls_used))):
+        if args.type != "CTWA" or u:
+            issues = check_placeholder_value(u, field_name=f"url[{idx}]", expect_url=True)
+            placeholder_warnings.extend(issues)
+
+    if not args.stage_only:
+        for idx, u in enumerate(sorted(set(all_urls_used))):
+            assert_not_placeholder(u, field_name=f"landing_or_card_url[{idx}]", expect_url=True)
+        assert_not_placeholder(args.headline, field_name="headline", expect_url=False)
+        assert_not_placeholder(args.primary_text, field_name="primary_text", expect_url=False)
+
+    campaign_payload: Dict[str, Any] = {
         "name": campaign_name,
         "objective": spec["objective"],
         "status": "PAUSED",
@@ -630,18 +831,97 @@ def main():
     if use_catalog:
         campaign_payload["promoted_object"] = {"product_catalog_id": catalog_id}
 
-    blueprint = {
+    # Step 7: Call Meta Graph API BEFORE writing registry CSV so real IDs are persisted (#4, #11, #14)
+    meta_campaign_id = "STAGED_ONLY"
+    meta_adset_id: Optional[str] = None
+    registry_status = "PAUSED_BLUEPRINT"
+    api_execution: Dict[str, Any] = {
+        "graph_api_base": graph_base,
+        "objects_created_on_meta": [],
+        "objects_staged_locally_in_blueprint": ["campaign_payload", "adset_payload", "creative_payload"],
+        "note": "Ad creatives & media hashes remain staged in blueprint.json until explicitly uploaded.",
+    }
+
+    if args.stage_only:
+        meta_campaign_id = "STAGED_ONLY"
+        print("[INFO] --stage-only set: saved PAUSED API blueprint locally (zero Meta API calls made).")
+    elif has_live_creds:
+        print(f"[API] Creating PAUSED Campaign '{campaign_name}' on Meta Ad Account {ad_account_id} ({graph_base})...")
+        req_data = {
+            "name": campaign_name,
+            "objective": spec["objective"],
+            "status": "PAUSED",
+            "special_ad_categories": "[]",
+            "is_adset_budget_sharing_enabled": "false",
+            "access_token": token,
+        }
+        if use_catalog and not catalog_id.startswith("<"):
+            req_data["promoted_object"] = json.dumps({"product_catalog_id": catalog_id})
+        r_camp_resp = request_with_retry("POST", f"{graph_base}/{ad_account_id}/campaigns", data=req_data, timeout=25)
+        r_camp = r_camp_resp.json()
+        if not r_camp.get("id"):
+            raise RuntimeError(f"Meta Campaign creation failed (nothing marked READY): {r_camp}")
+        meta_campaign_id = str(r_camp["id"])
+        registry_status = "PAUSED_CAMPAIGN_CREATED"
+        api_execution["meta_campaign_id"] = meta_campaign_id
+        api_execution["objects_created_on_meta"].append("Campaign (PAUSED)")
+        api_execution["objects_staged_locally_in_blueprint"] = ["adset_payload", "creative_payload"]
+        print(f"[API] Created PAUSED Meta Campaign ID -> {meta_campaign_id}")
+
+        if args.push_adset:
+            if "<" in json.dumps(adset_payload.get("promoted_object", {})):
+                raise RuntimeError(
+                    f"Cannot --push-adset because promoted_object contains unresolved placeholder IDs: {adset_payload.get('promoted_object')}"
+                )
+            adset_req = {
+                "name": adset_payload["name"],
+                "campaign_id": meta_campaign_id,
+                "daily_budget": str(adset_payload["daily_budget"]),
+                "destination_type": adset_payload["destination_type"],
+                "billing_event": adset_payload["billing_event"],
+                "optimization_goal": adset_payload["optimization_goal"],
+                "targeting": json.dumps(adset_payload["targeting"]),
+                "status": "PAUSED",
+                "access_token": token,
+            }
+            if "promoted_object" in adset_payload:
+                adset_req["promoted_object"] = json.dumps(adset_payload["promoted_object"])
+            r_adset_resp = request_with_retry("POST", f"{graph_base}/{ad_account_id}/adsets", data=adset_req, timeout=25)
+            r_adset = r_adset_resp.json()
+            if not r_adset.get("id"):
+                raise RuntimeError(
+                    f"Campaign {meta_campaign_id} was created (PAUSED), but AdSet creation failed: {r_adset}"
+                )
+            meta_adset_id = str(r_adset["id"])
+            registry_status = "PAUSED_CAMPAIGN_AND_ADSET_CREATED"
+            api_execution["meta_adset_id"] = meta_adset_id
+            api_execution["objects_created_on_meta"].append("AdSet (PAUSED)")
+            api_execution["objects_staged_locally_in_blueprint"] = ["creative_payload"]
+            print(f"[API] Created PAUSED Meta AdSet ID -> {meta_adset_id}")
+        else:
+            print("[INFO] Campaign shell created (PAUSED). AdSet & Creative payloads are staged in blueprint.json (pass --push-adset to also push AdSet).")
+    else:
+        meta_campaign_id = "PENDING_TOKEN"
+        print("[INFO] META_ACCESS_TOKEN / META_AD_ACCOUNT_ID not configured in .env — saved PAUSED blueprint locally (status=PENDING_TOKEN).")
+
+    blueprint: Dict[str, Any] = {
         "campaign_type": args.type,
         "campaign_type_label": spec["label"],
         "ad_format": ad_format.upper(),
         "ad_pack": args.ad_pack,
+        "target_countries": countries_list,
+        "resolved_landing_url": landing_url,
         "no_price_mention": bool(args.no_price_mention),
+        "compliance_check": compliance_report,
+        "placeholder_warnings": placeholder_warnings,
         "placement_preset": args.placements,
-        "placement_note": placement_cfg["note"],
+        "placement_note": PLACEMENT_PRESETS[args.placements]["note"],
         "pre_launch_pricing_gate": pricing_gate,
         "catalog_mode": catalog_mode,
         "product_set": staged_product_set or ({"id": product_set_id} if product_set_id else None),
-        "safety_state": "PAUSED (Zero spend until manually enabled in Meta Ads Manager)",
+        "safety_state": "PAUSED (Zero spend until manually enabled by human in Meta Ads Manager)",
+        "api_execution": api_execution,
+        "targeting_resolution_notes": targeting_resolution_notes,
         "campaign_payload": campaign_payload,
         "adset_payload": adset_payload,
         "creative_payload": creative_payload,
@@ -656,38 +936,38 @@ def main():
     with open(CAMPAIGNS_CSV, "a", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         if not csv_exists:
-            w.writerow(["created_at", "type", "format", "campaign_name", "objective", "optimization_goal", "daily_budget_inr", "media_summary", "status", "meta_campaign_id", "blueprint_file"])
-        w.writerow([
-            datetime.now().strftime("%Y-%m-%d %H:%M"),
-            args.type,
-            ad_format.upper(),
-            campaign_name,
-            spec["objective"],
-            spec["optimization_goal"],
-            args.daily_budget_inr,
-            media_summary,
-            "PAUSED_DRAFT",
-            "STAGED_ONLY" if args.stage_only else ("PENDING_TOKEN" if not token else "READY"),
-            bp_path,
-        ])
-
-    if args.stage_only:
-        print("[INFO] --stage-only set: saved PAUSED API blueprint & Product Set spec locally (zero Meta API calls made).")
-    elif token and not token.startswith("YOUR_") and ad_account_id:
-        print(f"[API] Pushing {campaign_name} ({ad_format.upper()}) to Meta Ad Account {ad_account_id} in PAUSED state...")
-        req_data = {
-            "name": campaign_name,
-            "objective": spec["objective"],
-            "status": "PAUSED",
-            "special_ad_categories": "[]",
-            "access_token": token,
-        }
-        if use_catalog and not catalog_id.startswith("<"):
-            req_data["promoted_object"] = json.dumps({"product_catalog_id": catalog_id})
-        r_camp = requests.post(f"{GRAPH_URL}/{ad_account_id}/campaigns", data=req_data).json()
-        print("[API] Meta Campaign Response:", r_camp)
-    else:
-        print("[INFO] META_ACCESS_TOKEN / META_AD_ACCOUNT_ID not yet in .env — saved complete PAUSED API payload & registry entry locally.")
+            w.writerow(
+                [
+                    "created_at",
+                    "type",
+                    "format",
+                    "campaign_name",
+                    "objective",
+                    "optimization_goal",
+                    "daily_budget",
+                    "media_summary",
+                    "status",
+                    "meta_campaign_id",
+                    "meta_adset_id",
+                    "blueprint_file",
+                ]
+            )
+        w.writerow(
+            [
+                now_utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                args.type,
+                ad_format.upper(),
+                campaign_name,
+                spec["objective"],
+                spec["optimization_goal"],
+                args.daily_budget,
+                media_summary,
+                registry_status,
+                meta_campaign_id,
+                meta_adset_id or "",
+                bp_path,
+            ]
+        )
 
 
 if __name__ == "__main__":

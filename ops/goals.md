@@ -12,6 +12,13 @@
 - **Offer / Free-Shipping Rule:** _e.g. Free shipping above $50; welcome code `WELCOME10`._
 - **Target Hero SKUs:** _List your 1–3 priority SKUs from `brand/products.json`._
 
-## 3. Marketing Strengths & Weaknesses (Auto-Filled When Meta / Shopify APIs Connected)
+## 3. Unit Economics & Spend Safety Thresholds (`brand/products.json` & `ops/red_flag_rules.json`)
+- **Average Gross Margin % (after COGS & Fulfillment):** _e.g. `65%` -> Break-Even ROAS = `1.54x`_
+- **Expected RTO / Return / Refund Rate %:** _e.g. `10%` -> RTO-Adjusted Break-Even ROAS = `1.71x` (Target Scale Win ROAS `>= 2.14x` across `>= 3` purchases)_
+- **Target First-Order CPA / CAC:** _e.g. `$18.00` (Budget Leak flagged at `2x Target CPA` with `0` conversions & `>= 30` link clicks)_
+- **Target Cost per Messaging / WhatsApp Chat:** _e.g. `$2.50`_
+- **Daily Paid Spend Alert Cap:** _Configured in `ops/red_flag_rules.json` (`thresholds.paid_media.max_daily_spend`)_
+
+## 4. Marketing Strengths & Weaknesses (Auto-Filled When Meta / Shopify APIs Connected)
 - **Top Strengths:** _Pending live Meta/Shopify audit (or paste baseline notes here)._
 - **Top Weaknesses / Bottlenecks:** _Pending live Meta/Shopify audit (e.g. high cart-to-checkout drop-off, ad fatigue on top creative)._

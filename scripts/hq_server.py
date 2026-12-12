@@ -11,10 +11,11 @@ from __future__ import annotations
 import argparse
 import json
 import mimetypes
+import secrets
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -22,6 +23,9 @@ import build_hq  # noqa: E402
 import ops  # noqa: E402
 
 ALLOWED_STATIC_ROOTS = ("ops", "outputs", "docs", "brand/assets")
+# Per-boot in-memory CSRF nonce & verified human approval set (never written to disk)
+BOOT_CSRF_TOKEN = secrets.token_urlsafe(32)
+VERIFIED_HUMAN_APPROVALS: set[str] = set()
 
 
 def is_safe_static_path(url_path: str) -> Path | None:
@@ -69,6 +73,16 @@ class HQHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"ok": True, "pending_approvals": len(aprs), "open_red_flags": len(flags)})
             return
 
+        if parsed == "/api/verify-approval":
+            qs = parse_qs(urlparse(self.path).query)
+            target_id = (qs.get("target") or [""])[0].strip()
+            self._send_json(200, {
+                "ok": True,
+                "target": target_id,
+                "verified": bool(target_id and target_id in VERIFIED_HUMAN_APPROVALS),
+            })
+            return
+
         target = is_safe_static_path(parsed)
         if target is None:
             self._send_json(403 if "/." in parsed or parsed.startswith("/.") else 404, {"ok": False, "error": "Forbidden or not found"})
@@ -76,6 +90,12 @@ class HQHandler(BaseHTTPRequestHandler):
 
         ctype, _ = mimetypes.guess_type(str(target))
         data = target.read_bytes()
+        if parsed == "/ops/hq.html":
+            html_str = data.decode("utf-8", errors="replace").replace(
+                '<meta name="hq-csrf" content=""/>',
+                f'<meta name="hq-csrf" content="{BOOT_CSRF_TOKEN}"/>',
+            )
+            data = html_str.encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", ctype or "application/octet-stream")
         self.send_header("Content-Length", str(len(data)))
@@ -86,6 +106,10 @@ class HQHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path).path
         if parsed != "/api/feedback":
             self._send_json(404, {"ok": False, "error": "Unknown endpoint"})
+            return
+        csrf = (self.headers.get("X-HQ-CSRF") or "").strip()
+        if not csrf or not secrets.compare_digest(csrf, BOOT_CSRF_TOKEN):
+            self._send_json(403, {"ok": False, "error": "Missing or invalid browser CSRF token. Reload /ops/hq.html in your browser."})
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
@@ -117,6 +141,15 @@ class HQHandler(BaseHTTPRequestHandler):
             "consumed": False,
         }
         ops.append_feedback_record(rec)
+        if rec["action"] == "Approve":
+            if work_item:
+                VERIFIED_HUMAN_APPROVALS.add(work_item)
+            if rec["approval_id"]:
+                VERIFIED_HUMAN_APPROVALS.add(rec["approval_id"])
+            if rec["pin_ref"]:
+                for tok in rec["pin_ref"].split(","):
+                    if tok.strip():
+                        VERIFIED_HUMAN_APPROVALS.add(tok.strip())
         build_hq.HQ_HTML.write_text(build_hq.build_html(), encoding="utf-8")
         self._send_json(200, {"ok": True, "queued": rec})
 

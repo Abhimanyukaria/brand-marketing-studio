@@ -282,6 +282,7 @@ def build_html() -> str:
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
+<meta name="hq-csrf" content=""/>
 <title>{_esc(brand_name)} — Studio HQ</title>
 <style>
   :root {{
@@ -424,9 +425,10 @@ async function submitFeedback(ev, form) {{
   if (isHttp) {{
     statusEl.textContent = 'Saving…';
     try {{
+      const csrf = (document.querySelector('meta[name="hq-csrf"]') || {{}}).content || '';
       const res = await fetch('/api/feedback', {{
         method: 'POST',
-        headers: {{'Content-Type': 'application/json'}},
+        headers: {{'Content-Type': 'application/json', 'X-HQ-CSRF': csrf}},
         body: JSON.stringify(data)
       }});
       const json = await res.json();

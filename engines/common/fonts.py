@@ -1,11 +1,17 @@
-"""Font loader reading TrueType fonts from brand/assets/fonts/."""
+"""Font loader reading TrueType/OpenType fonts from brand/assets/fonts/ and brand/brand_tokens.json, with bundled OFL fallbacks."""
+from __future__ import annotations
 
+import json
 import os
-from typing import Any, Optional
+import re
+from typing import Any, Dict, List, Optional
 from PIL import ImageFont
 
+WORKSPACE_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+FONT_DIR = os.path.join(WORKSPACE_ROOT, "brand", "assets", "fonts")
+BUNDLED_OFL_FONT_DIR = os.path.join(WORKSPACE_ROOT, "engines", "video", "effects", "fonts")
+TOKENS_PATH = os.path.join(WORKSPACE_ROOT, "brand", "brand_tokens.json")
 
-FONT_DIR = os.path.join("brand", "assets", "fonts")
 SYSTEM_FONT_FALLBACKS = [
     "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
@@ -13,33 +19,126 @@ SYSTEM_FONT_FALLBACKS = [
     "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
 ]
 
+GENERIC_CSS_FAMILIES = {"serif", "sans-serif", "sans", "monospace", "cursive", "system-ui", "helvetica", "georgia"}
 
-def _find_font(candidates) -> Optional[str]:
-    for name in candidates:
-        p = os.path.join(FONT_DIR, name)
-        if os.path.exists(p):
-            return p
-    # Fallback: first .ttf/.otf in FONT_DIR
+
+def _load_typography_tokens() -> Dict[str, Any]:
+    if not os.path.exists(TOKENS_PATH):
+        return {}
+    try:
+        with open(TOKENS_PATH, "r", encoding="utf-8") as f:
+            return (json.load(f) or {}).get("typography") or {}
+    except Exception:
+        return {}
+
+
+def _parse_family_names(css_stack: str) -> List[str]:
+    names: List[str] = []
+    for raw in (css_stack or "").split(","):
+        cleaned = raw.strip().strip("'").strip('"')
+        if cleaned and cleaned.lower() not in GENERIC_CSS_FAMILIES:
+            names.append(cleaned)
+    return names
+
+
+def _candidate_filenames_for_family(family: str, weight_suffixes: List[str]) -> List[str]:
+    compact = re.sub(r"\s+", "", family)
+    hyphen = re.sub(r"\s+", "-", family)
+    cands: List[str] = []
+    for base in (compact, hyphen):
+        for suf in weight_suffixes:
+            cands.append(f"{base}-{suf}.ttf")
+            cands.append(f"{base}-{suf}.otf")
+        cands.append(f"{base}.ttf")
+        cands.append(f"{base}.otf")
+    return cands
+
+
+def _search_dir(directory: str, candidates: List[str]) -> Optional[str]:
+    if not os.path.isdir(directory):
+        return None
+    existing = {fn.lower(): os.path.join(directory, fn) for fn in os.listdir(directory)}
+    for c in candidates:
+        hit = existing.get(c.lower())
+        if hit and os.path.exists(hit):
+            return hit
+    return None
+
+
+def _find_font_path(bold: Any = False, serif: bool = False) -> Optional[str]:
+    typo = _load_typography_tokens()
+    if serif:
+        stack = str(typo.get("packaging_serif_font") or "Playfair Display, Cormorant Garamond")
+        weight_suffixes = ["Bold", "SemiBold", "Regular"] if bold else ["Regular", "Medium", "Bold"]
+        bundled_defaults = ["PlayfairDisplay.ttf", "InstrumentSerif-Italic.ttf"]
+    else:
+        stack_key = "heading_font" if bold else "body_font"
+        stack = str(typo.get(stack_key) or typo.get("heading_font") or "Poppins, Montserrat, Inter")
+        if bold == "semi":
+            weight_suffixes = ["SemiBold", "Medium", "Bold", "Regular"]
+        elif bold:
+            weight_suffixes = ["Bold", "ExtraBold", "SemiBold", "Regular"]
+        else:
+            weight_suffixes = ["Regular", "Medium", "SemiBold"]
+        bundled_defaults = ["Montserrat.ttf", "Inter.ttf", "Anton-Regular.ttf"] if bold else ["Inter.ttf", "Montserrat.ttf"]
+
+    families = _parse_family_names(stack)
+    family_candidates: List[str] = []
+    for fam in families:
+        family_candidates.extend(_candidate_filenames_for_family(fam, weight_suffixes))
+
+    # 1. Explicit brand/assets/fonts/ matching brand_tokens.json families
+    hit = _search_dir(FONT_DIR, family_candidates)
+    if hit:
+        return hit
+
+    # 2. Any user-dropped custom .ttf/.otf in brand/assets/fonts/
     if os.path.isdir(FONT_DIR):
-        for fn in sorted(os.listdir(FONT_DIR)):
-            if fn.lower().endswith((".ttf", ".otf")):
-                return os.path.join(FONT_DIR, fn)
+        custom_files = sorted(fn for fn in os.listdir(FONT_DIR) if fn.lower().endswith((".ttf", ".otf")))
+        if custom_files:
+            # Prefer matching serif/bold hints in filename if multiple exist
+            if bold:
+                for fn in custom_files:
+                    if "bold" in fn.lower():
+                        return os.path.join(FONT_DIR, fn)
+            return os.path.join(FONT_DIR, custom_files[0])
+
+    # 3. Bundled OFL fonts matching brand_tokens.json families or clean defaults
+    hit = _search_dir(BUNDLED_OFL_FONT_DIR, family_candidates + bundled_defaults)
+    if hit:
+        return hit
+
+    # 4. Linux container system font fallbacks
     for sys_font in SYSTEM_FONT_FALLBACKS:
         if os.path.exists(sys_font):
             return sys_font
     return None
 
 
+def _apply_variable_weight_if_supported(font: ImageFont.FreeTypeFont, bold: Any) -> None:
+    target_wght = 700 if bold is True else (600 if bold == "semi" else 450)
+    try:
+        axes = font.get_variation_axes()
+        if not axes:
+            return
+        vals = []
+        for ax in axes:
+            name = (ax.get("name") or b"").decode("utf-8", errors="ignore").lower() if isinstance(ax.get("name"), bytes) else str(ax.get("name") or "").lower()
+            lo, hi, default = ax.get("minimum", 400), ax.get("maximum", 700), ax.get("default", 400)
+            if "weight" in name or name == "wght":
+                vals.append(max(lo, min(hi, target_wght)))
+            else:
+                vals.append(default)
+        font.set_variation_by_axes(vals)
+    except Exception:
+        pass
+
+
 def get_font(size: int, bold: Any = False, serif: bool = False) -> ImageFont.FreeTypeFont:
-    """Return a PIL FreeTypeFont for display serif or sans-serif weights."""
-    if serif:
-        p = _find_font(["PlayfairDisplay-Bold.ttf", "CormorantGaramond-Bold.ttf", "Poppins-Bold.ttf"])
-    elif bold == "semi":
-        p = _find_font(["Poppins-SemiBold.ttf", "Poppins-Bold.ttf"])
-    elif bold:
-        p = _find_font(["Poppins-Bold.ttf", "Poppins-SemiBold.ttf"])
-    else:
-        p = _find_font(["Poppins-Regular.ttf", "Poppins-Medium.ttf"])
+    """Return a PIL FreeTypeFont honoring brand/brand_tokens.json, brand/assets/fonts/, and bundled OFL fonts."""
+    p = _find_font_path(bold=bold, serif=serif)
     if p:
-        return ImageFont.truetype(p, size)
+        ft = ImageFont.truetype(p, max(8, int(size)))
+        _apply_variable_weight_if_supported(ft, bold)
+        return ft
     return ImageFont.load_default()

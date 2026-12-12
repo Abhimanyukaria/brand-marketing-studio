@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Generic Secret & Personal-Data Audit (`scripts/tests/test_sanitization.py`).
 
-Verifies that no `.env` file, personal OS user paths, real email addresses,
-or live API keys/tokens are accidentally committed to Git.
+Verifies that:
+1. `.env` is listed in `.gitignore` and is NOT tracked by Git (while allowing a local untracked `.env` on user machines).
+2. No personal OS user paths, real email addresses, or live API keys/tokens exist in repository files.
 """
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
+from typing import List
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -35,17 +38,78 @@ ALLOWED_EMAIL_DOMAINS = (
 )
 
 
-def main() -> int:
-    failures = []
-    if (ROOT / ".env").exists():
-        failures.append("CRITICAL: .env file exists inside repository root! Remove before pushing to GitHub.")
+def is_env_git_tracked(root: Path) -> bool:
+    """Return True ONLY if .env is tracked in the Git index."""
+    if not (root / ".git").exists():
+        return False
+    try:
+        res = subprocess.run(
+            ["git", "ls-files", "--error-unmatch", ".env"],
+            cwd=str(root),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=5,
+        )
+        return res.returncode == 0
+    except FileNotFoundError:
+        return False
 
-    scanned = 0
-    for p in ROOT.rglob("*"):
+
+def list_scannable_files(root: Path) -> List[Path]:
+    """List tracked + non-ignored files via Git when available, else walk while skipping gitignored local files."""
+    if (root / ".git").exists():
+        try:
+            res = subprocess.run(
+                ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
+                cwd=str(root),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=10,
+            )
+            if res.returncode == 0:
+                paths = []
+                for line in res.stdout.splitlines():
+                    rel = line.strip()
+                    if rel:
+                        p = root / rel
+                        if p.is_file():
+                            paths.append(p)
+                return paths
+        except FileNotFoundError:
+            pass
+
+    out: List[Path] = []
+    for p in root.rglob("*"):
         if not p.is_file():
             continue
+        rel = str(p.relative_to(root)).replace("\\", "/")
+        if (
+            rel == ".env"
+            or rel.startswith((".git/", "scratch/", ".claude/", "__pycache__/"))
+            or "/__pycache__/" in rel
+            or rel == ".agents/mcp_config.json"
+        ):
+            continue
+        out.append(p)
+    return out
+
+
+def main() -> int:
+    failures = []
+
+    gitignore_path = ROOT / ".gitignore"
+    if not gitignore_path.exists() or ".env" not in gitignore_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+        failures.append("CRITICAL: .env is missing from .gitignore!")
+
+    if is_env_git_tracked(ROOT):
+        failures.append("CRITICAL: .env is tracked by Git! Run 'git rm --cached .env' before pushing.")
+
+    scanned = 0
+    for p in list_scannable_files(ROOT):
         rel = str(p.relative_to(ROOT)).replace("\\", "/")
-        if rel.startswith(".git/") or rel == "scripts/tests/test_sanitization.py":
+        if rel in {"scripts/tests/test_sanitization.py", "scripts/tests/test_money_and_safety.py"}:
             continue
         if p.suffix.lower() not in TEXT_EXTS and p.name not in {"Dockerfile", "LICENSE"}:
             continue
@@ -65,7 +129,7 @@ def main() -> int:
         for f in failures:
             print("  -", f)
         return 1
-    print(f"[OK] Secret & PII audit passed across {scanned} files.")
+    print(f"[OK] Secret & PII audit passed across {scanned} non-ignored repository files.")
     return 0
 
 

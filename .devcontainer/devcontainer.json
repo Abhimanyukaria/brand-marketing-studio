@@ -1,7 +1,23 @@
 {
-  "name": "Brand Marketing Studio (Isolated Volume)",
-  "image": "brand-studio-devcontainer:latest",
-  "workspaceMount": "source=brand_marketing_workspace,target=/workspace,type=volume",
+  "name": "Marketing OS (Studio Container)",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": ".."
+  },
+  "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind,consistency=cached",
   "workspaceFolder": "/workspace",
-  "remoteUser": "root"
+  "forwardPorts": [8765],
+  "portsAttributes": {
+    "8765": {
+      "label": "Local Studio HQ Dashboard",
+      "onAutoForward": "notify"
+    }
+  },
+  "customizations": {
+    "vscode": {
+      "settings": {
+        "python.defaultInterpreterPath": "/usr/local/bin/python"
+      }
+    }
+  }
 }

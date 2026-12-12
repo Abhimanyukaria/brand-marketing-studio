@@ -17,4 +17,4 @@ Crafted with gentle botanicals and zero sulphates, parabens, or synthetic dyes â
 
 Explore sizes and full ingredients at `example-brand.com/products/hero-product-a`.
 
-`#AcmeCare #CleanDailyCare #MindfulRoutine #EverydayEssentials`
+`#YourBrand #CleanDailyCare #MindfulRoutine #EverydayEssentials`

@@ -1,18 +1,35 @@
-"""Unified read-only Meta Ads & Organic Analytics reporter with post-cutoff cohort filtering and separated Website vs. WhatsApp placement tables."""
+#!/usr/bin/env python3
+"""
+Unified read-only Meta Ads & Organic Analytics reporter.
+
+Hardened Capabilities:
+- Configurable Graph API version, exponential-backoff retries, and full cursor pagination via scripts/http_client.py.
+- Unit-economics-driven decision engine (COGS, Shipping, RTO/Return %, Break-Even ROAS, RTO-Adjusted Net ROAS, CAC/CPA)
+  loaded from brand/products.json + brand/brand_tokens.json + CLI overrides (zero hardcoded INR-era 1.5x / 25 / 1000 numbers).
+- Statistical sample-size guards on Win (>= min_purchases_for_win) and Leak (>= min_clicks_for_leak) classifications.
+- Separated Website (LC/PC) vs. WhatsApp (CTWA) placement tables and machine-readable outputs/analytics/latest_ads_health.json.
+"""
+from __future__ import annotations
 
 import argparse
 import csv
 import json
 import os
-from datetime import datetime
+import sys
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Set, Tuple
-import requests
 
-GRAPH_URL = "https://graph.facebook.com/v21.0"
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+if SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, SCRIPT_DIR)
+
+from http_client import meta_graph_url, meta_paginate, request_with_retry  # noqa: E402
+
 DEFAULT_AD_ACCOUNT = "act_XXXXXXXXXXXX"
 DEFAULT_CUTOFF_DATE = os.getenv("ANALYTICS_CUTOFF_DATE", "2026-01-01")
 CURRENCY = os.getenv("BRAND_CURRENCY_SYMBOL", "$")
 CAMPAIGNS_CSV = "outputs/meta_campaigns_registry.csv"
+LATEST_HEALTH_JSON = "outputs/analytics/latest_ads_health.json"
 
 ACTION_KEYS = {
     "lpv": ["landing_page_view", "omni_landing_page_view"],
@@ -23,6 +40,12 @@ ACTION_KEYS = {
         "onsite_conversion.messaging_conversation_started_7d",
         "onsite_conversion.total_messaging_connection",
     ],
+}
+
+DATE_PRESET_DAYS = {
+    "last_7d": 7,
+    "last_30d": 30,
+    "maximum": 30,
 }
 
 
@@ -36,6 +59,100 @@ def load_env(path: str = ".env") -> Dict[str, str]:
                     k, v = s.split("=", 1)
                     env[k.strip()] = v.strip().strip('"').strip("'")
     return env
+
+
+def load_json_if_exists(path: str) -> Dict[str, Any]:
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            d = json.load(f)
+            return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def compute_unit_economics_thresholds(
+    products_data: Optional[Dict[str, Any]] = None,
+    brand_tokens: Optional[Dict[str, Any]] = None,
+    gross_margin_pct_override: Optional[float] = None,
+    rto_pct_override: Optional[float] = None,
+    target_cpa_override: Optional[float] = None,
+    target_cost_per_chat_override: Optional[float] = None,
+    leak_spend_override: Optional[float] = None,
+) -> Dict[str, float]:
+    """
+    Derive Break-Even ROAS, RTO-Adjusted Break-Even ROAS, Win ROAS, and Leak Spend thresholds
+    from actual catalog COGS/shipping/margin rather than arbitrary hardcoded numbers.
+    """
+    pdata = products_data if products_data is not None else load_json_if_exists("brand/products.json")
+    btok = brand_tokens if brand_tokens is not None else load_json_if_exists("brand/brand_tokens.json")
+    store_ue = pdata.get("store_unit_economics") or btok.get("unit_economics") or {}
+
+    # Compute catalog-derived margin & AOV if product prices + COGS are populated
+    margin_samples: List[float] = []
+    price_samples: List[float] = []
+    rto_samples: List[float] = []
+    default_ship = float(store_ue.get("default_shipping_cost", 0.0) or 0.0)
+
+    for p in pdata.get("products", []):
+        if p.get("is_duplicate_listing"):
+            continue
+        p_ue = p.get("unit_economics") or {}
+        ship = float(p_ue.get("shipping_cost", default_ship) or 0.0)
+        if p_ue.get("rto_pct") is not None:
+            rto_samples.append(float(p_ue["rto_pct"]))
+        for v in p.get("variants", []):
+            price = float(v.get("price") or 0.0)
+            if price <= 0:
+                continue
+            price_samples.append(price)
+            cogs = v.get("cogs") if v.get("cogs") is not None else p_ue.get("cogs")
+            if cogs is not None:
+                net_contrib = max(0.0, price - float(cogs) - ship)
+                margin_samples.append((net_contrib / price) * 100.0)
+
+    avg_price = (sum(price_samples) / len(price_samples)) if price_samples else 35.0
+    derived_margin_pct = (sum(margin_samples) / len(margin_samples)) if margin_samples else float(store_ue.get("gross_margin_pct", 60.0) or 60.0)
+    gross_margin_pct = float(gross_margin_pct_override) if gross_margin_pct_override is not None else derived_margin_pct
+    gross_margin_pct = min(max(gross_margin_pct, 5.0), 99.0)
+    margin_ratio = gross_margin_pct / 100.0
+
+    default_rto = (sum(rto_samples) / len(rto_samples)) if rto_samples else float(store_ue.get("target_rto_pct", 10.0) or 0.0)
+    rto_pct = float(rto_pct_override) if rto_pct_override is not None else default_rto
+    rto_pct = min(max(rto_pct, 0.0), 80.0)
+    delivery_keep_ratio = max(0.10, 1.0 - (rto_pct / 100.0))
+
+    break_even_roas = round(1.0 / margin_ratio, 2)
+    rto_adjusted_break_even_roas = round(1.0 / (margin_ratio * delivery_keep_ratio), 2)
+    win_roas_threshold = round(rto_adjusted_break_even_roas * 1.25, 2)
+
+    default_cpa = float(store_ue.get("target_cpa") or round(avg_price * margin_ratio * delivery_keep_ratio * 0.8, 2))
+    target_cpa = float(target_cpa_override) if target_cpa_override is not None else max(1.0, default_cpa)
+
+    default_chat_cost = float(store_ue.get("target_cost_per_chat") or round(target_cpa * 0.15, 2))
+    target_cost_per_chat = float(target_cost_per_chat_override) if target_cost_per_chat_override is not None else max(0.25, default_chat_cost)
+
+    leak_spend_threshold = (
+        float(leak_spend_override)
+        if leak_spend_override is not None
+        else round(float(store_ue.get("leak_spend_threshold") or (target_cpa * 2.0)), 2)
+    )
+
+    return {
+        "avg_catalog_price": round(avg_price, 2),
+        "gross_margin_pct": round(gross_margin_pct, 2),
+        "rto_pct": round(rto_pct, 2),
+        "break_even_roas": break_even_roas,
+        "rto_adjusted_break_even_roas": rto_adjusted_break_even_roas,
+        "win_roas_threshold": win_roas_threshold,
+        "target_cpa": round(target_cpa, 2),
+        "target_cost_per_chat": round(target_cost_per_chat, 2),
+        "leak_spend_threshold": leak_spend_threshold,
+        "min_purchases_for_win": int(store_ue.get("min_purchases_for_win", 3) or 3),
+        "min_chats_for_win": int(store_ue.get("min_chats_for_win", 10) or 10),
+        "min_clicks_for_leak": int(store_ue.get("min_clicks_for_leak", 30) or 30),
+    }
 
 
 def extract_action(actions_list: Optional[List[Dict[str, Any]]], keys: List[str]) -> float:
@@ -64,30 +181,22 @@ def load_registered_campaign_ids(csv_path: str = CAMPAIGNS_CSV) -> Tuple[Set[str
     return c_ids, c_names
 
 
-def fetch_campaign_metadata(token: str, ad_account: str) -> Dict[str, Dict[str, Any]]:
-    """Fetch campaign created_time, name, and objective for cohort classification."""
-    r = requests.get(
-        f"{GRAPH_URL}/{ad_account}/campaigns",
+def fetch_campaign_metadata(token: str, ad_account: str, graph_base: str) -> Dict[str, Dict[str, Any]]:
+    """Fetch campaign created_time, name, and objective across all pages for cohort classification."""
+    rows = meta_paginate(
+        f"{graph_base}/{ad_account}/campaigns",
         params={"fields": "id,name,created_time,start_time,objective,effective_status", "limit": 200, "access_token": token},
-        timeout=30,
-    ).json()
-    meta: Dict[str, Dict[str, Any]] = {}
-    for c in r.get("data", []):
-        meta[c["id"]] = c
-    return meta
+    )
+    return {c["id"]: c for c in rows if c.get("id")}
 
 
-def fetch_adset_metadata(token: str, ad_account: str) -> Dict[str, Dict[str, Any]]:
-    """Fetch adset destination_type and optimization_goal to separate Website vs WhatsApp adsets."""
-    r = requests.get(
-        f"{GRAPH_URL}/{ad_account}/adsets",
-        params={"fields": "id,name,campaign_id,destination_type,optimization_goal", "limit": 300, "access_token": token},
-        timeout=30,
-    ).json()
-    meta: Dict[str, Dict[str, Any]] = {}
-    for a in r.get("data", []):
-        meta[a["id"]] = a
-    return meta
+def fetch_adset_metadata(token: str, ad_account: str, graph_base: str) -> Dict[str, Dict[str, Any]]:
+    """Fetch adset destination_type and optimization_goal across all pages to separate Website vs WhatsApp adsets."""
+    rows = meta_paginate(
+        f"{graph_base}/{ad_account}/adsets",
+        params={"fields": "id,name,campaign_id,destination_type,optimization_goal", "limit": 200, "access_token": token},
+    )
+    return {a["id"]: a for a in rows if a.get("id")}
 
 
 def is_current_campaign(
@@ -97,11 +206,13 @@ def is_current_campaign(
     reg_ids: Set[str],
     reg_names: Set[str],
     cutoff_date: str = DEFAULT_CUTOFF_DATE,
+    campaign_prefix: str = "BMS",
 ) -> bool:
-    """True if campaign was created on/after cutoff_date, starts with BMS_/SA_, or is in meta_campaigns_registry.csv."""
+    """True if campaign was created on/after cutoff_date, matches CAMPAIGN_PREFIX, or is in meta_campaigns_registry.csv."""
     if campaign_id in reg_ids or campaign_name in reg_names:
         return True
-    if (campaign_name or "").startswith(("BMS_", "SA_")):
+    pfx = f"{campaign_prefix.rstrip('_')}_"
+    if (campaign_name or "").startswith(pfx):
         return True
     cm = camp_meta.get(campaign_id, {})
     created = (cm.get("created_time") or cm.get("start_time") or "")[:10]
@@ -113,6 +224,7 @@ def is_current_campaign(
 def fetch_insights(
     token: str,
     target_id: str,
+    graph_base: str,
     level: str = "campaign",
     date_preset: str = "last_7d",
     breakdowns: Optional[str] = None,
@@ -132,10 +244,7 @@ def fetch_insights(
     }
     if breakdowns:
         params["breakdowns"] = breakdowns
-    r = requests.get(f"{GRAPH_URL}/{target_id}/insights", params=params, timeout=30).json()
-    if "error" in r:
-        raise RuntimeError(f"Meta API error: {r['error'].get('message', 'unknown')}")
-    return r.get("data", [])
+    return meta_paginate(f"{graph_base}/{target_id}/insights", params=params)
 
 
 def _num(d: Dict[str, Any], key: str) -> float:
@@ -250,6 +359,61 @@ def build_separated_placement_tables(
     return lines
 
 
+def classify_ad_performance(
+    spend: float,
+    clicks: float,
+    purchases: float,
+    revenue: float,
+    wa_chats: float,
+    frequency: float,
+    ue: Dict[str, float],
+) -> Tuple[str, Optional[str], Optional[str]]:
+    """
+    Classify an ad using unit-economics & statistical sample-size guards.
+    Returns (status_badge, win_bullet_or_none, leak_bullet_or_none).
+    """
+    roas = (revenue / spend) if spend > 0 else 0.0
+    net_roas = roas * (1.0 - ue["rto_pct"] / 100.0)
+    win_roas = ue["win_roas_threshold"]
+    min_purch = int(ue["min_purchases_for_win"])
+    min_chats = int(ue["min_chats_for_win"])
+    min_clicks = int(ue["min_clicks_for_leak"])
+    leak_spend = ue["leak_spend_threshold"]
+
+    win_msg: Optional[str] = None
+    leak_msg: Optional[str] = None
+
+    if spend > 0 and purchases >= min_purch and roas >= win_roas:
+        cpa = spend / purchases
+        status = "SCALE WIN"
+        win_msg = (
+            f"{int(purchases)} purchases, {roas:.2f}x Gross ROAS ({net_roas:.2f}x Net after {ue['rto_pct']:.0f}% RTO; "
+            f"CPA {CURRENCY}{cpa:,.2f}) on {CURRENCY}{spend:,.2f} spend"
+        )
+    elif spend > 0 and wa_chats >= min_chats and (spend / wa_chats) <= ue["target_cost_per_chat"]:
+        status = "CHAT WIN"
+        win_msg = (
+            f"{int(wa_chats)} messaging chats at {CURRENCY}{(spend / wa_chats):,.2f}/chat "
+            f"(target <= {CURRENCY}{ue['target_cost_per_chat']:,.2f}) on {CURRENCY}{spend:,.2f} spend"
+        )
+    elif spend >= leak_spend and purchases == 0 and wa_chats == 0 and clicks >= min_clicks:
+        status = "BUDGET LEAK"
+        leak_msg = (
+            f"{CURRENCY}{spend:,.2f} spend (>= {CURRENCY}{leak_spend:,.2f}) across {int(clicks)} link clicks "
+            f"with 0 purchases & 0 messaging chats (Freq {frequency:.2f})"
+        )
+    elif frequency > 2.4:
+        status = "FATIGUE (>2.4)"
+    elif purchases > 0 and purchases < min_purch and roas >= win_roas:
+        status = f"EARLY SIGNAL (<{min_purch} conv)"
+    elif purchases > 0 or wa_chats > 0:
+        status = "ACTIVE"
+    else:
+        status = "LEARNING / LOW SAMPLE"
+
+    return status, win_msg, leak_msg
+
+
 def build_ads_markdown(
     data: Dict[str, Any],
     scope: str,
@@ -258,7 +422,10 @@ def build_ads_markdown(
     depth: str,
     cohort: str = "current",
     cutoff_date: str = DEFAULT_CUTOFF_DATE,
-) -> str:
+    campaign_prefix: str = "BMS",
+    ue: Optional[Dict[str, float]] = None,
+) -> Tuple[str, Dict[str, Any]]:
+    ue_cfg = ue or compute_unit_economics_thresholds()
     acc_list = data.get("account_summary", [])
     all_camps = data.get("campaign_insights", [])
     all_ads = data.get("ad_insights", [])
@@ -267,7 +434,7 @@ def build_ads_markdown(
     reg_ids, reg_names = load_registered_campaign_ids()
 
     def _keep(c_id: str, c_name: str) -> bool:
-        curr = is_current_campaign(c_id, c_name, camp_meta, reg_ids, reg_names, cutoff_date)
+        curr = is_current_campaign(c_id, c_name, camp_meta, reg_ids, reg_names, cutoff_date, campaign_prefix)
         if cohort == "current":
             return curr
         if cohort == "legacy":
@@ -304,10 +471,14 @@ def build_ads_markdown(
     wa_chats = extract_action(actions, ACTION_KEYS["wa_chat"])
     rev = extract_action(vals, ACTION_KEYS["purchase"])
     roas = (rev / spend) if spend > 0 else 0.0
+    net_rev = rev * (1.0 - ue_cfg["rto_pct"] / 100.0)
+    net_roas = (net_rev / spend) if spend > 0 else 0.0
+    cac_cpa = (spend / purch) if purch > 0 else 0.0
 
+    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     lines: List[str] = [
         f"# Meta Ads Analytics Report ({scope.upper()} — Cohort: `{cohort.upper()}`)",
-        f"- **Generated:** {datetime.now().strftime('%Y-%m-%d %H:%M')}",
+        f"- **Generated:** {now_str}",
         f"- **Ad Account:** `{data.get('ad_account_id', DEFAULT_AD_ACCOUNT)}`",
         f"- **Date Preset:** `{date_preset}` | **Depth:** `{depth}` | **Cohort Filter:** `{cohort}` (Cutoff: `{cutoff_date}`)",
         "",
@@ -315,51 +486,104 @@ def build_ads_markdown(
 
     if cohort == "current":
         lines.append(
-            f"> [!NOTE] **Post-Cutoff Filter Active (`--cohort current`):** Showing `{len(camps)}` campaign(s) launched on/after `{cutoff_date}` (or prefixed `BMS_`). "
-            f"`{excluded_count}` historical legacy campaign(s) were ignored by default. Pass `--cohort all` or `--cohort legacy` if you want historical benchmarks."
+            f"> [!NOTE] **Post-Cutoff Filter Active (`--cohort current`):** Showing `{len(camps)}` campaign(s) launched on/after `{cutoff_date}` (or prefixed `{campaign_prefix}_`). "
+            f"`{excluded_count}` historical legacy campaign(s) were ignored by default. Pass `--cohort all` or `--cohort legacy` for historical benchmarks."
         )
         lines.append("")
 
-    lines.extend([
-        "## 1. Executive Health & Funnel Drop-Off",
-        "",
-        "| Metric | Value | Conversion / Rate |",
-        "|---|---|---|",
-        f"| Spend | {CURRENCY}{spend:,.2f} | ROAS: {roas:.2f}x (Rev: {CURRENCY}{rev:,.2f}) |",
-        f"| Impressions / Reach | {int(impr):,} / {int(reach):,} | Frequency: {freq:.2f} |",
-        f"| Link Clicks | {int(clicks):,} | Link CTR: {ctr:.2f}% · CPM: {CURRENCY}{cpm:.2f} |",
-        f"| WhatsApp / Messaging Chats | {int(wa_chats):,} | Cost/Chat: {CURRENCY}{(spend / wa_chats):.2f} |" if wa_chats > 0 else "| WhatsApp / Messaging Chats | 0 | — |",
-        f"| Landing Page Views (LPV) | {int(lpv):,} | Click -> LPV: {_pct(lpv, clicks)} |",
-        f"| Add to Cart (ATC) | {int(atc):,} | LPV -> ATC: {_pct(atc, lpv)} |",
-        f"| Initiate Checkout (IC) | {int(ic):,} | ATC -> IC: {_pct(ic, atc)} |",
-        f"| Purchases | {int(purch):,} | IC -> Purchase: {_pct(purch, ic)} (CPA: {CURRENCY}{(spend / purch):.2f}) |" if purch > 0 else "| Purchases | 0 | IC -> Purchase: 0.00% |",
-        "",
-    ])
+    lines.extend(
+        [
+            "## 1. Executive Health, Unit Economics & Funnel Drop-Off",
+            "",
+            f"> [!IMPORTANT] **Active Unit-Economics Thresholds (`brand/products.json`):** Gross Margin `{ue_cfg['gross_margin_pct']:.1f}%` · "
+            f"Expected RTO/Return `{ue_cfg['rto_pct']:.1f}%` · **Break-Even ROAS `{ue_cfg['break_even_roas']:.2f}x`** "
+            f"(**RTO-Adjusted Break-Even `{ue_cfg['rto_adjusted_break_even_roas']:.2f}x`**) · "
+            f"Scale Win `>= {ue_cfg['win_roas_threshold']:.2f}x` (`>= {int(ue_cfg['min_purchases_for_win'])}` purchases) · "
+            f"Target CPA `{CURRENCY}{ue_cfg['target_cpa']:,.2f}` · Leak Alert `>= {CURRENCY}{ue_cfg['leak_spend_threshold']:,.2f}` (`0` conv & `>= {int(ue_cfg['min_clicks_for_leak'])}` clicks).",
+            "",
+            "| Metric | Value | Unit Economics / Funnel Rate |",
+            "|---|---|---|",
+            f"| Spend | {CURRENCY}{spend:,.2f} | Gross ROAS: {roas:.2f}x (Gross Rev: {CURRENCY}{rev:,.2f}) |",
+            f"| RTO-Adjusted Net Revenue | {CURRENCY}{net_rev:,.2f} | **Net ROAS: {net_roas:.2f}x** vs Break-Even `{ue_cfg['break_even_roas']:.2f}x` |",
+            f"| Impressions / Reach | {int(impr):,} / {int(reach):,} | Frequency: {freq:.2f} |",
+            f"| Link Clicks | {int(clicks):,} | Link CTR: {ctr:.2f}% · CPM: {CURRENCY}{cpm:.2f} |",
+            f"| WhatsApp / Messaging Chats | {int(wa_chats):,} | Cost/Chat: {CURRENCY}{(spend / wa_chats):.2f} (Target <= {CURRENCY}{ue_cfg['target_cost_per_chat']:.2f}) |" if wa_chats > 0 else "| WhatsApp / Messaging Chats | 0 | — |",
+            f"| Landing Page Views (LPV) | {int(lpv):,} | Click -> LPV: {_pct(lpv, clicks)} |",
+            f"| Add to Cart (ATC) | {int(atc):,} | LPV -> ATC: {_pct(atc, lpv)} |",
+            f"| Initiate Checkout (IC) | {int(ic):,} | ATC -> IC: {_pct(ic, atc)} |",
+            f"| Purchases | {int(purch):,} | IC -> Purchase: {_pct(purch, ic)} (**CAC/CPA: {CURRENCY}{cac_cpa:.2f}** vs Target {CURRENCY}{ue_cfg['target_cpa']:.2f}) |" if purch > 0 else "| Purchases | 0 | IC -> Purchase: 0.00% |",
+            "",
+        ]
+    )
 
     fatigued = [a for a in ads if _num(a, "frequency") > 2.4]
     if fatigued:
         lines.append(f"> [!WARNING] **Creative Fatigue Alert:** {len(fatigued)} ad(s) have Frequency > 2.4.")
         lines.append("")
 
+    wins: List[str] = []
+    leaks: List[str] = []
+    ad_rows_md: List[str] = []
+    for a in sorted(ads, key=lambda x: _num(x, "spend"), reverse=True)[:25]:
+        as_ = _num(a, "spend")
+        af = _num(a, "frequency")
+        aclicks = _num(a, "inline_link_clicks") or _num(a, "clicks")
+        actr = _num(a, "inline_link_click_ctr") or _num(a, "ctr")
+        alpv = extract_action(a.get("actions", []), ACTION_KEYS["lpv"])
+        ap = extract_action(a.get("actions", []), ACTION_KEYS["purchase"])
+        awa = extract_action(a.get("actions", []), ACTION_KEYS["wa_chat"])
+        ar = extract_action(a.get("action_values", []), ACTION_KEYS["purchase"])
+        status_badge, win_msg, leak_msg = classify_ad_performance(as_, aclicks, ap, ar, awa, af, ue_cfg)
+        ad_name = a.get("ad_name", "?")
+        ad_rows_md.append(
+            f"| {ad_name} | {as_:,.2f} | {af:.2f} | {actr:.2f}% | {int(alpv)} | {int(awa)} | {int(ap)} | {status_badge} |"
+        )
+        if win_msg:
+            wins.append(f"- **{ad_name}**: {win_msg}")
+        if leak_msg:
+            leaks.append(f"- **{ad_name}**: {leak_msg}")
+
+    days_window = DATE_PRESET_DAYS.get(date_preset, 7)
+    health_snapshot = {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "ad_account_id": data.get("ad_account_id", DEFAULT_AD_ACCOUNT),
+        "date_preset": date_preset,
+        "cohort": cohort,
+        "total_spend": round(spend, 2),
+        "estimated_daily_spend": round(spend / max(1, days_window), 2),
+        "gross_roas": round(roas, 2),
+        "net_roas": round(net_roas, 2),
+        "break_even_roas": ue_cfg["break_even_roas"],
+        "rto_adjusted_break_even_roas": ue_cfg["rto_adjusted_break_even_roas"],
+        "purchases": int(purch),
+        "cac_cpa": round(cac_cpa, 2),
+        "fatigued_ads_count": len(fatigued),
+        "max_observed_frequency": round(max([_num(a, "frequency") for a in ads], default=freq), 2),
+        "budget_leaks_count": len(leaks),
+        "wins_count": len(wins),
+    }
+
     if depth == "quick":
         lines.append("## 2. Campaigns by Spend")
         lines.append("")
         if not camps:
             lines.append("_No campaigns in this cohort have recorded spend yet._")
-            return "\n".join(lines) + "\n"
-        lines.append(f"| Campaign | Spend ({CURRENCY}) | Impr | Link Clicks | LPV | WA Chats | Purchases | ROAS |")
-        lines.append("|---|---:|---:|---:|---:|---:|---:|---:|")
+            return "\n".join(lines) + "\n", health_snapshot
+        lines.append(f"| Campaign | Spend ({CURRENCY}) | Impr | Link Clicks | LPV | WA Chats | Purchases | Gross ROAS | Net ROAS |")
+        lines.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|")
         for c in sorted(camps, key=lambda x: _num(x, "spend"), reverse=True)[:15]:
             cs = _num(c, "spend")
             clpv = extract_action(c.get("actions", []), ACTION_KEYS["lpv"])
             cp = extract_action(c.get("actions", []), ACTION_KEYS["purchase"])
             cwa = extract_action(c.get("actions", []), ACTION_KEYS["wa_chat"])
             cr = extract_action(c.get("action_values", []), ACTION_KEYS["purchase"])
+            croas = (cr / cs) if cs > 0 else 0.0
+            cnet = croas * (1.0 - ue_cfg["rto_pct"] / 100.0)
             lines.append(
                 f"| {c.get('campaign_name','?')} | {cs:,.2f} | {int(_num(c,'impressions')):,} | "
-                f"{int(_num(c,'inline_link_clicks')):,} | {int(clpv)} | {int(cwa)} | {int(cp)} | {(cr/cs if cs>0 else 0):.2f}x |"
+                f"{int(_num(c,'inline_link_clicks')):,} | {int(clpv)} | {int(cwa)} | {int(cp)} | {croas:.2f}x | {cnet:.2f}x |"
             )
-        return "\n".join(lines) + "\n"
+        return "\n".join(lines) + "\n", health_snapshot
 
     # Full dissection
     lines.append("## 2. Audience & Real Estate (Placement) Efficiency Matrix")
@@ -412,49 +636,47 @@ def build_ads_markdown(
     lines.append("")
     lines.append(f"| Ad Name | Spend ({CURRENCY}) | Freq | Link CTR | LPV | WA Chats | Purchases | Status |")
     lines.append("|---|---:|---:|---:|---:|---:|---:|---|")
-    wins: List[str] = []
-    leaks: List[str] = []
-    for a in sorted(ads, key=lambda x: _num(x, "spend"), reverse=True)[:20]:
-        as_ = _num(a, "spend")
-        af = _num(a, "frequency")
-        actr = _num(a, "inline_link_click_ctr") or _num(a, "ctr")
-        alpv = extract_action(a.get("actions", []), ACTION_KEYS["lpv"])
-        ap = extract_action(a.get("actions", []), ACTION_KEYS["purchase"])
-        awa = extract_action(a.get("actions", []), ACTION_KEYS["wa_chat"])
-        ar = extract_action(a.get("action_values", []), ACTION_KEYS["purchase"])
-        flag = "FATIGUE (>2.4)" if af > 2.4 else ("OK" if (ap > 0 or awa > 0) else "NO CONV")
-        lines.append(f"| {a.get('ad_name','?')} | {as_:,.2f} | {af:.2f} | {actr:.2f}% | {int(alpv)} | {int(awa)} | {int(ap)} | {flag} |")
-        if as_ > 0 and ap > 0 and (ar / as_) >= 1.5:
-            wins.append(f"- **{a.get('ad_name','?')}**: {int(ap)} web purchases, {(ar/as_):.2f}x ROAS on {CURRENCY}{as_:,.0f} spend")
-        elif as_ > 0 and awa >= 20 and (as_ / awa) <= 25.0:
-            wins.append(f"- **{a.get('ad_name','?')}**: {int(awa)} WhatsApp chats at {CURRENCY}{(as_/awa):.2f}/chat on {CURRENCY}{as_:,.0f} spend")
-        elif as_ >= 1000 and ap == 0 and awa == 0:
-            leaks.append(f"- **{a.get('ad_name','?')}**: {CURRENCY}{as_:,.0f} spend with 0 web purchases & 0 WA chats (Freq {af:.2f})")
+    lines.extend(ad_rows_md)
 
-    lines.extend(["", "## 4. Wins vs. Budget Leaks", "", "### Wins"])
-    lines.extend(wins or ["- No ads met the >= 1.5x ROAS or chat-efficiency benchmark in this slice."])
+    lines.extend(["", "## 4. Statistically Guarded Wins vs. Budget Leaks", "", "### Scale Wins"])
+    lines.extend(
+        wins
+        or [
+            f"- No ads met the Scale Win rule (`>= {int(ue_cfg['min_purchases_for_win'])}` purchases & Gross ROAS `>= {ue_cfg['win_roas_threshold']:.2f}x`, or `>= {int(ue_cfg['min_chats_for_win'])}` chats at `<= {CURRENCY}{ue_cfg['target_cost_per_chat']:.2f}/chat`)."
+        ]
+    )
     lines.extend(["", "### Budget Leaks"])
-    lines.extend(leaks or [f"- No single ad spent >= {CURRENCY}1,000 with 0 conversions in this slice."])
-    return "\n".join(lines) + "\n"
+    lines.extend(
+        leaks
+        or [
+            f"- No single ad spent `>= {CURRENCY}{ue_cfg['leak_spend_threshold']:,.2f}` across `>= {int(ue_cfg['min_clicks_for_leak'])}` link clicks with `0` conversions."
+        ]
+    )
+    return "\n".join(lines) + "\n", health_snapshot
 
 
-def fetch_organic_markdown(token: str) -> str:
-    p_res = requests.get(
-        f"{GRAPH_URL}/me/accounts",
-        params={"fields": "id,name,access_token,fan_count,followers_count,instagram_business_account{id,username,followers_count,media_count}", "access_token": token},
+def fetch_organic_markdown(token: str, graph_base: str) -> str:
+    p_res = request_with_retry(
+        "GET",
+        f"{graph_base}/me/accounts",
+        params={
+            "fields": "id,name,access_token,fan_count,followers_count,instagram_business_account{id,username,followers_count,media_count}",
+            "access_token": token,
+        },
         timeout=30,
     ).json()
     if "error" in p_res:
         raise RuntimeError(f"Meta API error: {p_res['error'].get('message', 'unknown')}")
 
-    lines = ["# Meta Organic Social Audit", f"- **Generated:** {datetime.now().strftime('%Y-%m-%d %H:%M')}", ""]
+    lines = ["# Meta Organic Social Audit", f"- **Generated:** {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}", ""]
     for p in p_res.get("data", []):
         ptok = p.get("access_token", token)
         ig = p.get("instagram_business_account") or {}
         lines.append(f"## FB Page: {p.get('name')} (Followers: {p.get('followers_count', 0)})")
         lines.append(f"- **IG:** @{ig.get('username', '?')} · Followers: {ig.get('followers_count', 0)} · Media: {ig.get('media_count', 0)}")
-        posts = requests.get(
-            f"{GRAPH_URL}/{p['id']}/posts",
+        posts = request_with_retry(
+            "GET",
+            f"{graph_base}/{p['id']}/posts",
             params={"fields": "id,message,created_time,permalink_url", "limit": 15, "access_token": ptok},
             timeout=30,
         ).json()
@@ -469,52 +691,82 @@ def fetch_organic_markdown(token: str) -> str:
 def main() -> None:
     global CURRENCY
     env = load_env()
-    CURRENCY = env.get("BRAND_CURRENCY_SYMBOL") or os.getenv("BRAND_CURRENCY_SYMBOL") or CURRENCY
+    brand_tokens = load_json_if_exists("brand/brand_tokens.json")
+    CURRENCY = env.get("BRAND_CURRENCY_SYMBOL") or os.getenv("BRAND_CURRENCY_SYMBOL") or str(brand_tokens.get("currency_symbol") or CURRENCY)
     default_acc = env.get("META_AD_ACCOUNT_ID") or os.getenv("META_AD_ACCOUNT_ID") or DEFAULT_AD_ACCOUNT
+    campaign_prefix = env.get("CAMPAIGN_PREFIX") or os.getenv("CAMPAIGN_PREFIX") or "BMS"
+    graph_base = meta_graph_url(env)
 
-    parser = argparse.ArgumentParser(description="Unified Meta Ads & Organic Analytics reporter.")
+    parser = argparse.ArgumentParser(description="Unified Meta Ads & Organic Analytics reporter with unit economics & pagination.")
     parser.add_argument("--scope", default="account", choices=["account", "campaign", "organic"])
-    parser.add_argument("--cohort", default="current", choices=["current", "legacy", "all"], help="current = post-cutoff (>= cutoff-date or BMS_ prefix, ignores legacy campaigns); legacy = pre-cutoff only; all = everything")
-    parser.add_argument("--cutoff-date", default=DEFAULT_CUTOFF_DATE, help="YYYY-MM-DD cutoff date for --cohort current (default from ANALYTICS_CUTOFF_DATE or 2026-01-01)")
+    parser.add_argument("--cohort", default="current", choices=["current", "legacy", "all"])
+    parser.add_argument("--cutoff-date", default=DEFAULT_CUTOFF_DATE)
     parser.add_argument("--campaign-id", default="")
     parser.add_argument("--date-preset", default="last_7d", choices=["last_7d", "last_30d", "maximum"])
     parser.add_argument("--depth", default="quick", choices=["quick", "full"])
     parser.add_argument("--ad-account", default=default_acc)
     parser.add_argument("--offline-json", default="", help="Use a saved analytics JSON file instead of live API")
     parser.add_argument("--out", default="", help="Output markdown report path")
+
+    # Unit-economics CLI overrides (#9, #10)
+    parser.add_argument("--gross-margin-pct", type=float, default=None, help="Override gross margin % after COGS & shipping")
+    parser.add_argument("--rto-pct", type=float, default=None, help="Override expected RTO / return / refund %")
+    parser.add_argument("--target-cpa", type=float, default=None, help="Override target first-order CPA/CAC")
+    parser.add_argument("--target-cost-per-chat", type=float, default=None, help="Override target cost per WhatsApp/messaging chat")
+    parser.add_argument("--leak-spend-threshold", type=float, default=None, help="Override spend threshold for 0-conversion budget leak alerts")
     args = parser.parse_args()
 
+    ue_cfg = compute_unit_economics_thresholds(
+        gross_margin_pct_override=args.gross_margin_pct,
+        rto_pct_override=args.rto_pct,
+        target_cpa_override=args.target_cpa,
+        target_cost_per_chat_override=args.target_cost_per_chat,
+        leak_spend_override=args.leak_spend_threshold,
+    )
+
+    health_snapshot: Optional[Dict[str, Any]] = None
     if args.offline_json:
         with open(args.offline_json, "r", encoding="utf-8") as f:
             data = json.load(f)
-        md = build_ads_markdown(data, args.scope, args.campaign_id, args.date_preset, args.depth, args.cohort, args.cutoff_date)
+        md, health_snapshot = build_ads_markdown(
+            data, args.scope, args.campaign_id, args.date_preset, args.depth, args.cohort, args.cutoff_date, campaign_prefix, ue_cfg
+        )
     else:
         token = env.get("META_ACCESS_TOKEN", "")
         if not token:
             raise RuntimeError("META_ACCESS_TOKEN not set in .env. See docs/META_SETUP_GUIDE.md.")
         if args.scope == "organic":
-            md = fetch_organic_markdown(token)
+            md = fetch_organic_markdown(token, graph_base)
         else:
             target = args.campaign_id if (args.scope == "campaign" and args.campaign_id) else args.ad_account
-            data: Dict[str, Any] = {
+            data = {
                 "ad_account_id": args.ad_account,
-                "campaign_metadata": fetch_campaign_metadata(token, args.ad_account),
-                "adset_metadata": fetch_adset_metadata(token, args.ad_account),
-                "account_summary": fetch_insights(token, args.ad_account, "account", args.date_preset),
-                "campaign_insights": fetch_insights(token, args.ad_account, "campaign", args.date_preset),
-                "ad_insights": fetch_insights(token, target, "ad", args.date_preset),
+                "campaign_metadata": fetch_campaign_metadata(token, args.ad_account, graph_base),
+                "adset_metadata": fetch_adset_metadata(token, args.ad_account, graph_base),
+                "account_summary": fetch_insights(token, args.ad_account, graph_base, "account", args.date_preset),
+                "campaign_insights": fetch_insights(token, args.ad_account, graph_base, "campaign", args.date_preset),
+                "ad_insights": fetch_insights(token, target, graph_base, "ad", args.date_preset),
             }
             if args.depth == "full":
-                data["age_gender_breakdown"] = fetch_insights(token, target, "account", args.date_preset, "age,gender", 200)
-                data["region_breakdown"] = fetch_insights(token, target, "account", args.date_preset, "region", 200)
-                data["placement_breakdown"] = fetch_insights(token, target, "account", args.date_preset, "publisher_platform,platform_position", 200)
-                data["adset_placement_breakdown"] = fetch_insights(token, target, "adset", args.date_preset, "publisher_platform,platform_position", 500)
-            md = build_ads_markdown(data, args.scope, args.campaign_id, args.date_preset, args.depth, args.cohort, args.cutoff_date)
+                data["age_gender_breakdown"] = fetch_insights(token, target, graph_base, "account", args.date_preset, "age,gender", 200)
+                data["region_breakdown"] = fetch_insights(token, target, graph_base, "account", args.date_preset, "region", 200)
+                data["placement_breakdown"] = fetch_insights(token, target, graph_base, "account", args.date_preset, "publisher_platform,platform_position", 200)
+                data["adset_placement_breakdown"] = fetch_insights(token, target, graph_base, "adset", args.date_preset, "publisher_platform,platform_position", 500)
+            md, health_snapshot = build_ads_markdown(
+                data, args.scope, args.campaign_id, args.date_preset, args.depth, args.cohort, args.cutoff_date, campaign_prefix, ue_cfg
+            )
 
-    out_path = args.out or os.path.join("outputs", "analytics", f"{datetime.now().strftime('%Y-%m-%d')}_{args.scope}_{args.cohort}_{args.depth}.md")
+    now_date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    out_path = args.out or os.path.join("outputs", "analytics", f"{now_date}_{args.scope}_{args.cohort}_{args.depth}.md")
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(md)
+
+    if health_snapshot and args.scope == "account":
+        os.makedirs(os.path.dirname(LATEST_HEALTH_JSON), exist_ok=True)
+        with open(LATEST_HEALTH_JSON, "w", encoding="utf-8") as f:
+            json.dump(health_snapshot, f, indent=2)
+
     print(f"Saved analytics report -> {out_path}")
 
 

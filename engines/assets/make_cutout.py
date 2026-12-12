@@ -1,17 +1,60 @@
-"""Create a transparent PNG cutout from a white/light-background studio product photo."""
+"""Create a transparent PNG cutout from a studio product photo with adaptive corner-background sampling."""
+from __future__ import annotations
 
 import argparse
 import os
 import sys
+from typing import Tuple
 from PIL import Image, ImageFilter
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
 from engines.common.brand import load_sku
 
 
+def _sample_corner_bg_rgb(rgba: Image.Image) -> Tuple[int, int, int]:
+    """Sample median RGB across the 4 corners so warm ivory/light-grey sweeps cut out cleanly."""
+    w, h = rgba.size
+    px = rgba.load()
+    patch = max(1, min(6, w // 10, h // 10))
+    rs, gs, bs = [], [], []
+    corner_origins = [
+        (0, 0),
+        (max(0, w - patch), 0),
+        (0, max(0, h - patch)),
+        (max(0, w - patch), max(0, h - patch)),
+    ]
+    for ox, oy in corner_origins:
+        for dy in range(patch):
+            for dx in range(patch):
+                cx = min(w - 1, ox + dx)
+                cy = min(h - 1, oy + dy)
+                r, g, b, a = px[cx, cy]
+                if a > 16:
+                    rs.append(r)
+                    gs.append(g)
+                    bs.append(b)
+    if not rs:
+        return (255, 255, 255)
+    rs.sort()
+    gs.sort()
+    bs.sort()
+    mid = len(rs) // 2
+    return (rs[mid], gs[mid], bs[mid])
+
+
 def remove_light_bg(img: Image.Image, thresh: int = 38, bottom_cut_ratio: float = 0.0) -> Image.Image:
+    if bottom_cut_ratio < 0.0 or bottom_cut_ratio > 0.45:
+        raise ValueError(f"bottom_cut_ratio must be between 0.0 and 0.45 (got {bottom_cut_ratio}).")
+    if thresh < 1 or thresh > 180:
+        raise ValueError(f"thresh must be between 1 and 180 (got {thresh}).")
+
     rgba = img.convert("RGBA")
     w, h = rgba.size
+    if w < 2 or h < 2:
+        return rgba
+
+    orig_copy = rgba.copy()
+    bg_r, bg_g, bg_b = _sample_corner_bg_rgb(rgba)
     px = rgba.load()
     bottom_y = int(h * (1.0 - bottom_cut_ratio)) if bottom_cut_ratio > 0 else h
 
@@ -31,9 +74,9 @@ def remove_light_bg(img: Image.Image, thresh: int = 38, bottom_cut_ratio: float 
         if visited[cy][cx]:
             continue
         visited[cy][cx] = True
-        r, g, b, _ = px[cx, cy]
-        dist_sq = (255 - r) ** 2 + (255 - g) ** 2 + (255 - b) ** 2
-        if dist_sq < thresh_sq:
+        r, g, b, a = px[cx, cy]
+        dist_sq = (bg_r - r) ** 2 + (bg_g - g) ** 2 + (bg_b - b) ** 2
+        if a == 0 or dist_sq < thresh_sq:
             bg_mask[cy][cx] = True
             if cy > 0 and not visited[cy - 1][cx]:
                 stack.append((cy - 1, cx))
@@ -60,7 +103,10 @@ def remove_light_bg(img: Image.Image, thresh: int = 38, bottom_cut_ratio: float 
             px[x, y] = (cr, cg, cb, a)
 
     bbox = rgba.getbbox()
-    return rgba.crop(bbox) if bbox else rgba
+    if not bbox:
+        # Guard against high threshold wiping low-contrast product shots completely
+        return orig_copy
+    return rgba.crop(bbox)
 
 
 def main() -> None:
@@ -68,8 +114,8 @@ def main() -> None:
     parser.add_argument("--sku", required=True, help="SKU handle from brand/products.json")
     parser.add_argument("--src", default="", help="Optional source image path (defaults to first studio photo)")
     parser.add_argument("--out-name", default="", help="Optional output filename inside SKU asset_dir")
-    parser.add_argument("--thresh", type=int, default=38, help="White background distance threshold")
-    parser.add_argument("--bottom-cut", type=float, default=0.0, help="Optional fraction of bottom shadow to crop (0.0-0.3)")
+    parser.add_argument("--thresh", type=int, default=38, help="Background color distance threshold (1-180)")
+    parser.add_argument("--bottom-cut", type=float, default=0.0, help="Optional fraction of bottom shadow to crop (0.0-0.45)")
     args = parser.parse_args()
 
     sku = load_sku(args.sku)

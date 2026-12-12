@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Read-only On-Demand Red-Flag Sentinel (`scripts/red_flag_watch.py`).
 
-Checks Shopify catalog/pricing health, missing SKU visual assets, Social/WhatsApp
-queues, stale approvals, and boolean `.env` key availability (NEVER reads, prints,
-or logs raw secret values — directs users to `.env.example`).
+Checks:
+1. Shopify catalog/pricing health & missing SKU visual assets.
+2. Social & WhatsApp queue failures across canonical `outputs/*.csv` paths (with subdirectory fallback).
+3. Paid Media spend-cap breaches, below-break-even Net ROAS, budget leaks, and creative fatigue (`frequency > 2.4`)
+   from `outputs/analytics/latest_ads_health.json` and `outputs/meta_campaigns_registry.csv`.
+4. Stale Studio Ops approvals and boolean `.env` key availability (NEVER reads, prints, or logs raw secret values).
 """
 from __future__ import annotations
 
@@ -22,9 +25,9 @@ import ops  # noqa: E402
 RULES_PATH = ROOT / "ops" / "red_flag_rules.json"
 
 
-def check_env_presence(rules: Dict[str, Any]) -> Dict[str, bool]:
+def check_env_presence(rules: Dict[str, Any], root: Path = ROOT) -> Dict[str, bool]:
     """Boolean-only .env key availability check (zero secret exposure)."""
-    env_path = ROOT / ".env"
+    env_path = root / ".env"
     present: Dict[str, bool] = {}
     if env_path.exists():
         for raw in env_path.read_text(encoding="utf-8", errors="ignore").splitlines():
@@ -32,7 +35,7 @@ def check_env_presence(rules: Dict[str, Any]) -> Dict[str, bool]:
             if s and not s.startswith("#") and "=" in s:
                 k, v = s.split("=", 1)
                 val = v.strip().strip('"').strip("'")
-                present[k.strip()] = bool(val) and not val.startswith("your_")
+                present[k.strip()] = bool(val) and not val.lower().startswith("your_")
     studio_rules = rules.get("thresholds", {}).get("studio_ops", {})
     status: Dict[str, bool] = {}
     for k in studio_rules.get("optional_env_keys", []):
@@ -43,74 +46,210 @@ def check_env_presence(rules: Dict[str, Any]) -> Dict[str, bool]:
     return status
 
 
-def collect_flags(rules: Dict[str, Any]) -> List[Dict[str, str]]:
+def _first_existing_paths(candidates: List[Path]) -> List[Path]:
+    return [p for p in candidates if p.exists()]
+
+
+def collect_flags(rules: Dict[str, Any], root: Path = ROOT) -> List[Dict[str, str]]:
     findings: List[Dict[str, str]] = []
     th = rules.get("thresholds", {})
 
     # 1. Shopify pricing bugs & missing SKU assets
-    products_path = ROOT / "brand" / "products.json"
+    products_path = root / "brand" / "products.json"
     if products_path.exists():
         prods = json.loads(products_path.read_text(encoding="utf-8"))
         bugs = int(prods.get("pricing_bugs_count", 0) or 0)
         if bugs > int(th.get("shopify", {}).get("max_pricing_bugs", 0)):
-            findings.append({
-                "category": "shopify",
-                "severity": "critical",
-                "title": f"Shopify pricing_bugs_count is {bugs}",
-                "detail": "brand/products.json reports inverted compare-at or pricing bugs.",
-                "owning_pod": "execution-pod",
-                "owner_hat": "CEO",
-                "proposed_fix": "Run shopify-store audit and fix pricing in Shopify Admin before spending on ads.",
-            })
+            findings.append(
+                {
+                    "category": "shopify",
+                    "severity": "critical",
+                    "title": f"Shopify pricing_bugs_count is {bugs}",
+                    "detail": "brand/products.json reports inverted compare-at or pricing bugs.",
+                    "owning_pod": "execution-pod",
+                    "owner_hat": "CEO",
+                    "proposed_fix": "Run shopify-store audit and fix pricing in Shopify Admin before spending on ads.",
+                }
+            )
 
-    sku_assets_path = ROOT / "brand" / "sku_assets.json"
+    sku_assets_path = root / "brand" / "sku_assets.json"
     if sku_assets_path.exists() and th.get("shopify", {}).get("require_hero_sku_assets", True):
         sku_assets = json.loads(sku_assets_path.read_text(encoding="utf-8"))
         missing = sku_assets.get("missing_assets", [])
         if missing:
-            findings.append({
-                "category": "shopify",
-                "severity": "medium",
-                "title": "Missing HD packaging/cutouts for catalog SKUs",
-                "detail": f"{len(missing)} SKUs missing assets: {', '.join(missing[:6])}",
-                "owning_pod": "creative-pod",
-                "owner_hat": "Graphic Designer",
-                "proposed_fix": "Drop studio photos or cutouts into brand/inputs/graphic_designer/new_cutouts_or_photos/ and run brand-setup.",
-            })
+            findings.append(
+                {
+                    "category": "shopify",
+                    "severity": "medium",
+                    "title": "Missing HD packaging/cutouts for catalog SKUs",
+                    "detail": f"{len(missing)} SKUs missing assets: {', '.join(missing[:6])}",
+                    "owning_pod": "creative-pod",
+                    "owner_hat": "Graphic Designer",
+                    "proposed_fix": "Drop studio photos or cutouts into brand/inputs/graphic_designer/new_cutouts_or_photos/ and run brand-setup.",
+                }
+            )
 
-    # 2. Social & WhatsApp failure checks
-    social_csv = ROOT / "outputs" / "social" / "social_schedule_queue.csv"
-    if social_csv.exists() and th.get("channels", {}).get("flag_failed_scheduled_posts", True):
-        for row in ops.read_csv(social_csv):
-            if "fail" in (row.get("approval_status", "") + row.get("preview_notes", "")).lower():
-                findings.append({
-                    "category": "social",
+    # 2. Social & WhatsApp failure checks (canonical outputs/*.csv + legacy subdir fallback) (#12)
+    social_candidates = _first_existing_paths(
+        [
+            root / "outputs" / "social_schedule_queue.csv",
+            root / "outputs" / "social" / "social_schedule_queue.csv",
+        ]
+    )
+    if social_candidates and th.get("channels", {}).get("flag_failed_scheduled_posts", True):
+        seen_post_ids = set()
+        for social_csv in social_candidates:
+            for row in ops.read_csv(social_csv):
+                pid = row.get("post_id", "post")
+                if pid in seen_post_ids:
+                    continue
+                status_blob = (
+                    str(row.get("approval_status", ""))
+                    + " "
+                    + str(row.get("publish_result", ""))
+                    + " "
+                    + str(row.get("preview_notes", ""))
+                ).lower()
+                if "fail" in status_blob or "error" in status_blob:
+                    seen_post_ids.add(pid)
+                    findings.append(
+                        {
+                            "category": "social",
+                            "severity": "high",
+                            "title": f"Social queue failure on {pid}",
+                            "detail": row.get("publish_result") or row.get("preview_notes") or "Scheduled post error",
+                            "owning_pod": "execution-pod",
+                            "owner_hat": "CEO",
+                            "proposed_fix": f"Inspect {social_csv.relative_to(root).as_posix()} and re-stage media.",
+                        }
+                    )
+
+    wa_candidates = _first_existing_paths(
+        [
+            root / "outputs" / "whatsapp_sent_log.csv",
+            root / "outputs" / "whatsapp" / "whatsapp_sent_log.csv",
+        ]
+    )
+    if wa_candidates and th.get("channels", {}).get("flag_whatsapp_send_failures", True):
+        fails: List[Dict[str, str]] = []
+        used_wa_path = wa_candidates[0]
+        for wa_log in wa_candidates:
+            rows = [r for r in ops.read_csv(wa_log) if r.get("status", "").lower() in {"failed", "error"}]
+            if rows:
+                fails.extend(rows)
+                used_wa_path = wa_log
+        if fails:
+            findings.append(
+                {
+                    "category": "messaging",
                     "severity": "high",
-                    "title": f"Social queue failure on {row.get('post_id', 'post')}",
-                    "detail": row.get("preview_notes", "Scheduled post error"),
+                    "title": f"{len(fails)} WhatsApp live send error(s)",
+                    "detail": fails[0].get("error") or fails[0].get("response_summary") or "Check WhatsApp Cloud API log",
                     "owning_pod": "execution-pod",
                     "owner_hat": "CEO",
-                    "proposed_fix": "Inspect outputs/social/social_schedule_queue.csv and re-stage media.",
-                })
+                    "proposed_fix": f"Inspect {used_wa_path.relative_to(root).as_posix()} and Meta template status.",
+                }
+            )
 
-    wa_log = ROOT / "outputs" / "whatsapp" / "whatsapp_sent_log.csv"
-    if wa_log.exists() and th.get("channels", {}).get("flag_whatsapp_send_failures", True):
-        fails = [r for r in ops.read_csv(wa_log) if r.get("status", "").lower() in {"failed", "error"}]
-        if fails:
-            findings.append({
-                "category": "messaging",
-                "severity": "high",
-                "title": f"{len(fails)} WhatsApp live send error(s)",
-                "detail": fails[0].get("error", "Check WhatsApp Cloud API log"),
-                "owning_pod": "execution-pod",
-                "owner_hat": "CEO",
-                "proposed_fix": "Inspect outputs/whatsapp/whatsapp_sent_log.csv and template status.",
-            })
+    # 3. Paid Media Spend Cap, Break-Even ROAS, Leaks & Creative Fatigue (#12)
+    pm_cfg = th.get("paid_media", {})
+    max_reg_budget = float(pm_cfg.get("max_registered_daily_budget", 0) or 0)
+    reg_csv = root / "outputs" / "meta_campaigns_registry.csv"
+    if reg_csv.exists() and max_reg_budget > 0:
+        created_budget_sum = 0.0
+        for row in ops.read_csv(reg_csv):
+            cid = (row.get("meta_campaign_id") or "").strip()
+            if cid and cid not in {"STAGED_ONLY", "PENDING_TOKEN", "READY"}:
+                raw_b = row.get("daily_budget") or row.get("daily_budget_inr") or "0"
+                try:
+                    created_budget_sum += float(raw_b)
+                except ValueError:
+                    pass
+        if created_budget_sum > max_reg_budget:
+            findings.append(
+                {
+                    "category": "paid_media",
+                    "severity": "high",
+                    "title": f"Registered Meta daily budget ({created_budget_sum:.0f}) exceeds cap ({max_reg_budget:.0f})",
+                    "detail": f"Created campaigns in outputs/meta_campaigns_registry.csv total {created_budget_sum:.2f}/day.",
+                    "owning_pod": "execution-pod",
+                    "owner_hat": "CEO",
+                    "proposed_fix": "Audit active/paused campaign budgets in Meta Ads Manager or update max_registered_daily_budget in ops/red_flag_rules.json.",
+                }
+            )
 
-    # 3. Studio Ops: stale pending approvals
+    ads_health_path = root / "outputs" / "analytics" / "latest_ads_health.json"
+    if ads_health_path.exists():
+        try:
+            ah = json.loads(ads_health_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            ah = {}
+
+        est_daily = float(ah.get("estimated_daily_spend", 0) or 0)
+        max_daily_spend = float(pm_cfg.get("max_daily_spend", 0) or 0)
+        if max_daily_spend > 0 and est_daily > max_daily_spend:
+            findings.append(
+                {
+                    "category": "paid_media",
+                    "severity": "critical",
+                    "title": f"Estimated daily Meta spend ({est_daily:.2f}) exceeds max_daily_spend ({max_daily_spend:.2f})",
+                    "detail": f"Total spend {ah.get('total_spend')} over {ah.get('date_preset')} window.",
+                    "owning_pod": "execution-pod",
+                    "owner_hat": "CEO",
+                    "proposed_fix": "Review Meta Ads daily spend caps immediately.",
+                }
+            )
+
+        total_spend = float(ah.get("total_spend", 0) or 0)
+        net_roas = float(ah.get("net_roas", 0) or 0)
+        be_roas = float(ah.get("break_even_roas", 0) or 0)
+        if pm_cfg.get("flag_below_break_even_roas", True) and total_spend > 0 and be_roas > 0 and net_roas < be_roas:
+            findings.append(
+                {
+                    "category": "paid_media",
+                    "severity": "high",
+                    "title": f"Paid Ads Net ROAS ({net_roas:.2f}x) is below Break-Even ({be_roas:.2f}x)",
+                    "detail": f"Account spent {total_spend:.2f} ({ah.get('date_preset')}) at {net_roas:.2f}x RTO-adjusted Net ROAS.",
+                    "owning_pod": "execution-pod",
+                    "owner_hat": "Strategist",
+                    "proposed_fix": "Pause bleeding ad sets and review outputs/analytics/ report.",
+                }
+            )
+
+        leaks_cnt = int(ah.get("budget_leaks_count", 0) or 0)
+        if pm_cfg.get("flag_budget_leaks", True) and leaks_cnt > 0:
+            findings.append(
+                {
+                    "category": "paid_media",
+                    "severity": "high",
+                    "title": f"{leaks_cnt} paid ad budget leak(s) detected with 0 conversions",
+                    "detail": "One or more ads exceeded 2x target CPA across >=30 clicks without converting.",
+                    "owning_pod": "execution-pod",
+                    "owner_hat": "CEO",
+                    "proposed_fix": "Inspect Section 4 (Budget Leaks) of the latest Meta Ads Analytics report.",
+                }
+            )
+
+        max_freq = float(pm_cfg.get("max_ad_frequency", 2.4) or 2.4)
+        obs_freq = float(ah.get("max_observed_frequency", 0) or 0)
+        fatigued_cnt = int(ah.get("fatigued_ads_count", 0) or 0)
+        if fatigued_cnt > 0 or obs_freq > max_freq:
+            findings.append(
+                {
+                    "category": "paid_media",
+                    "severity": "medium",
+                    "title": f"Creative fatigue detected ({fatigued_cnt} ad(s) > {max_freq:.1f} frequency)",
+                    "detail": f"Max observed ad frequency is {obs_freq:.2f}.",
+                    "owning_pod": "creative-pod",
+                    "owner_hat": "Strategist",
+                    "proposed_fix": "Rotate fresh creative hooks via creative-pod.",
+                }
+            )
+
+    # 4. Studio Ops: stale pending approvals
     max_wait_h = float(th.get("studio_ops", {}).get("approval_waiting_max_hours", 48))
     now = dt.datetime.now(dt.timezone.utc)
-    for run_json in (ROOT / "outputs").glob("*/RUN.json"):
+    for run_json in (root / "outputs").glob("*/RUN.json"):
         try:
             rdata = json.loads(run_json.read_text(encoding="utf-8"))
         except json.JSONDecodeError:
@@ -124,15 +263,17 @@ def collect_flags(rules: Dict[str, Any]) -> List[Dict[str, str]]:
                     upd = upd.replace(tzinfo=dt.timezone.utc)
                 age_h = (now - upd).total_seconds() / 3600.0
                 if age_h > max_wait_h:
-                    findings.append({
-                        "category": "studio_ops",
-                        "severity": "high",
-                        "title": f"Approval waiting >{int(max_wait_h)}h on {rdata.get('work_item_id')}",
-                        "detail": f"Run {rdata.get('run_id')} waiting {age_h:.1f}h at Gate {rdata.get('current_gate')}.",
-                        "owning_pod": rdata.get("pod", "creative-pod"),
-                        "owner_hat": "CEO",
-                        "proposed_fix": "Review item in http://localhost:8765 or ops/approvals.csv.",
-                    })
+                    findings.append(
+                        {
+                            "category": "studio_ops",
+                            "severity": "high",
+                            "title": f"Approval waiting >{int(max_wait_h)}h on {rdata.get('work_item_id')}",
+                            "detail": f"Run {rdata.get('run_id')} waiting {age_h:.1f}h at Gate {rdata.get('current_gate')}.",
+                            "owning_pod": rdata.get("pod", "creative-pod"),
+                            "owner_hat": "CEO",
+                            "proposed_fix": "Review item in http://localhost:8765 or ops/approvals.csv.",
+                        }
+                    )
             except ValueError:
                 pass
 

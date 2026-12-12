@@ -1,0 +1,46 @@
+{
+  "version": "1.0",
+  "note": "Deterministic compliance & placeholder rules enforced in code by scripts/compliance_check.py before staging or sending ads, social posts, or WhatsApp messages. Customize banned_phrases and forbidden_regexes for your industry and region (FTC, ASA, ASCI, EU, FDA).",
+  "forbidden_regexes": [
+    {
+      "id": "CURE_CLAIM",
+      "pattern": "\\b(?:cures?|permanent(?:ly)?\\s+(?:cure|fix|regrow\\w*|stop|remov\\w*)|100%\\s+(?:cure|guaranteed?|hair\\s*fall\\s*stop|safe))\\b",
+      "reason": "Prohibited permanent-cure or 100% guarantee claim."
+    },
+    {
+      "id": "CHEMICAL_FREE_CLAIM",
+      "pattern": "\\b100%\\s*chemical[-\\s]*free\\b|\\bcompletely\\s+chemical[-\\s]*free\\b",
+      "reason": "Prohibited unscientific '100% chemical-free' claim (specify exact excluded ingredients instead)."
+    },
+    {
+      "id": "SKIN_WHITENING_CLAIM",
+      "pattern": "\\bskin\\s+(?:whitening|bleaching|lightening|fairness)\\b|\\bmakes?\\s+skin\\s+fair(?:er)?\\b",
+      "reason": "Prohibited skin-whitening / fairness claim."
+    },
+    {
+      "id": "MIRACLE_OVERNIGHT_CLAIM",
+      "pattern": "\\b(?:miracle\\s+cure|instant\\s+permanent|overnight\\s+cure|clinically\\s+proven\\s+to\\s+cure)\\b",
+      "reason": "Prohibited unsubstantiated miracle / overnight cure claim."
+    }
+  ],
+  "banned_phrases": [],
+  "placeholder_domains": [
+    "example-brand.com",
+    "example.com",
+    "acme.example",
+    "your-store.myshopify.com",
+    "yourbrand.com",
+    "your-brand.com",
+    "localhost",
+    "127.0.0.1"
+  ],
+  "placeholder_tokens": [
+    "Hero Product A",
+    "Daily Essential B",
+    "Your Brand",
+    "<META_",
+    "<FB_PAGE_ID>",
+    "<NEW_PRODUCT_SET_ID>",
+    "YOUR_TOKEN_HERE"
+  ]
+}

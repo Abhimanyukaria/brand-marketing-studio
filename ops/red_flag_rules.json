@@ -1,10 +1,17 @@
 {
-  "version": "2.0",
-  "note": "Read-only anomaly thresholds for scripts/red_flag_watch.py. Edit to match your store and channels.",
+  "version": "2.1",
+  "note": "Read-only anomaly thresholds for scripts/red_flag_watch.py. Edit to match your store, paid media spend caps, and channels.",
   "thresholds": {
     "shopify": {
       "max_pricing_bugs": 0,
       "require_hero_sku_assets": true
+    },
+    "paid_media": {
+      "max_daily_spend": 500.0,
+      "max_registered_daily_budget": 1000.0,
+      "max_ad_frequency": 2.4,
+      "flag_below_break_even_roas": true,
+      "flag_budget_leaks": true
     },
     "channels": {
       "flag_failed_scheduled_posts": true,

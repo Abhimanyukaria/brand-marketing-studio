@@ -1,7 +1,7 @@
 {
   "_doc": "Per-SKU WhatsApp repurchase frequency rules (template). Edit repurchase_days or run scripts/whatsapp_repurchase.py --action set-rule.",
   "defaults": {
-    "country_code": "1",
+    "country_code": "",
     "repurchase_days": 45,
     "window_days": 14,
     "min_days_between_reminders": 14,

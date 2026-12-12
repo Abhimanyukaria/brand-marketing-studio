@@ -3,11 +3,12 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
+<meta name="hq-csrf" content=""/>
 <title>Your Brand — Studio HQ</title>
 <style>
   :root {
-    --ivory: #FAF6F0; --oat: #F5EDE0; --sand: #EADBC6; --kraft: #D9C7A7;
-    --primary: #1A3C34; --primary-hover: #234E44; --espresso: #12100E; --accent: #D4AF37;
+    --ivory: #FAF6F0; --oat: #F5EDE0; --sand: #EADBC6; --kraft: #E8DFD1;
+    --primary: #1E242B; --primary-hover: #2B3440; --espresso: #12100E; --accent: #D9A441;
     --ink: #231811; --muted: #6A5949;
   }
   * { box-sizing: border-box; }
@@ -68,7 +69,7 @@
       <h1 class="brand-title">Your Brand · Studio HQ</h1>
       <div class="sub">3-Pod AI Marketing Studio (Strategy → Creative → Execution) · Live Mode: <span id="modeBadge">Checking…</span></div>
     </div>
-    <div class="sub">Last built: 2026-12-11T19:50:44+00:00</div>
+    <div class="sub">Last built: 2026-12-12T11:32:53+00:00</div>
   </div>
   <div class="drive-bar"><a class="drive-btn primary" href="../docs/orchestration_map.html" target="_blank">🗺️ 3-Pod Orchestration Map</a><span class="muted" style="color:#E6D2B5">Local-first mode (Google Drive Studio HQ sync is optional — see studio-hq-sync)</span></div>
 </header>
@@ -292,7 +293,14 @@
 - **Offer / Free-Shipping Rule:** _e.g. Free shipping above $50; welcome code `WELCOME10`._
 - **Target Hero SKUs:** _List your 1–3 priority SKUs from `brand/products.json`._
 
-## 3. Marketing Strengths &amp; Weaknesses (Auto-Filled When Meta / Shopify APIs Connected)
+## 3. Unit Economics &amp; Spend Safety Thresholds (`brand/products.json` &amp; `ops/red_flag_rules.json`)
+- **Average Gross Margin % (after COGS &amp; Fulfillment):** _e.g. `65%` -&gt; Break-Even ROAS = `1.54x`_
+- **Expected RTO / Return / Refund Rate %:** _e.g. `10%` -&gt; RTO-Adjusted Break-Even ROAS = `1.71x` (Target Scale Win ROAS `&gt;= 2.14x` across `&gt;= 3` purchases)_
+- **Target First-Order CPA / CAC:** _e.g. `$18.00` (Budget Leak flagged at `2x Target CPA` with `0` conversions &amp; `&gt;= 30` link clicks)_
+- **Target Cost per Messaging / WhatsApp Chat:** _e.g. `$2.50`_
+- **Daily Paid Spend Alert Cap:** _Configured in `ops/red_flag_rules.json` (`thresholds.paid_media.max_daily_spend`)_
+
+## 4. Marketing Strengths &amp; Weaknesses (Auto-Filled When Meta / Shopify APIs Connected)
 - **Top Strengths:** _Pending live Meta/Shopify audit (or paste baseline notes here)._
 - **Top Weaknesses / Bottlenecks:** _Pending live Meta/Shopify audit (e.g. high cart-to-checkout drop-off, ad fatigue on top creative)._</pre></div>
     <div class="card"><h3>Human Directives &amp; Standing Rules (<code>brand/memory/human_directives.md</code>)</h3><pre class="doc-pre"># Human Directives &amp; Standing Rules (`brand/memory/human_directives.md`)
@@ -337,9 +345,10 @@ async function submitFeedback(ev, form) {
   if (isHttp) {
     statusEl.textContent = 'Saving…';
     try {
+      const csrf = (document.querySelector('meta[name="hq-csrf"]') || {}).content || '';
       const res = await fetch('/api/feedback', {
         method: 'POST',
-        headers: {'Content-Type': 'application/json'},
+        headers: {'Content-Type': 'application/json', 'X-HQ-CSRF': csrf},
         body: JSON.stringify(data)
       });
       const json = await res.json();

@@ -1,27 +1,30 @@
-"""Shopify Admin API connector (Path A token or Path B Dev Dashboard OAuth), store auditor & CDN file uploader."""
+#!/usr/bin/env python3
+"""
+Shopify Admin API connector (Path A Admin token or Path B Dev Dashboard OAuth),
+store auditor, paginated catalog syncer & CDN file uploader.
+
+Hardened Capabilities:
+- Configurable SHOPIFY_API_VERSION + exponential-backoff retries + Link-header cursor pagination via scripts/http_client.py.
+- Uses real live store primary domain (never example-brand.com) when syncing product_url into brand/products.json.
+- Preserves existing store_unit_economics and per-product/variant COGS/unit_economics across catalog re-syncs.
+- Brand-neutral UTC timestamps (no hardcoded IST).
+"""
+from __future__ import annotations
 
 import argparse
 import json
 import mimetypes
 import os
+import sys
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
-import requests
 
-API_VERSION = "2025-10"
-IST = timezone(timedelta(hours=5, minutes=30))
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+if SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, SCRIPT_DIR)
 
-
-def _currency_cfg(env: Optional[Dict[str, str]] = None) -> Tuple[str, float]:
-    e = env if env is not None else load_env()
-    cur = e.get("BRAND_CURRENCY_SYMBOL") or os.getenv("BRAND_CURRENCY_SYMBOL") or "$"
-    raw_thresh = e.get("FREE_SHIPPING_THRESHOLD") or os.getenv("FREE_SHIPPING_THRESHOLD") or "50"
-    try:
-        thresh = float(raw_thresh)
-    except ValueError:
-        thresh = 50.0
-    return cur, thresh
+from http_client import request_with_retry, shopify_api_version, shopify_paginate  # noqa: E402
 
 
 def load_env(path: str = ".env") -> Dict[str, str]:
@@ -37,6 +40,21 @@ def load_env(path: str = ".env") -> Dict[str, str]:
     return env
 
 
+def _api_ver(env: Optional[Dict[str, str]] = None) -> str:
+    return shopify_api_version(env if env is not None else load_env())
+
+
+def _currency_cfg(env: Optional[Dict[str, str]] = None) -> Tuple[str, float]:
+    e = env if env is not None else load_env()
+    cur = e.get("BRAND_CURRENCY_SYMBOL") or os.getenv("BRAND_CURRENCY_SYMBOL") or "$"
+    raw_thresh = e.get("FREE_SHIPPING_THRESHOLD") or os.getenv("FREE_SHIPPING_THRESHOLD") or "50"
+    try:
+        thresh = float(raw_thresh)
+    except ValueError:
+        thresh = 50.0
+    return cur, thresh
+
+
 def resolve_shopify_credentials(env: Dict[str, str]) -> Tuple[str, str, List[str]]:
     """Return (store_domain, access_token, granted_scopes) without printing secrets."""
     domain = (
@@ -48,7 +66,8 @@ def resolve_shopify_credentials(env: Dict[str, str]) -> Tuple[str, str, List[str
 
     direct_token = env.get("SHOPIFY_ADMIN_TOKEN") or env.get("SHOPIFY_ACCESS_TOKEN") or ""
     if direct_token:
-        scopes_res = requests.get(
+        scopes_res = request_with_retry(
+            "GET",
             f"https://{domain}/admin/oauth/access_scopes.json",
             headers={"X-Shopify-Access-Token": direct_token},
             timeout=20,
@@ -65,7 +84,8 @@ def resolve_shopify_credentials(env: Dict[str, str]) -> Tuple[str, str, List[str
             "Expected SHOPIFY_STORE_DOMAIN plus SHOPIFY_CLIENT_ID & SHOPIFY_CLIENT_SECRET (or SHOPIFY_ADMIN_TOKEN)."
         )
 
-    tok_res = requests.post(
+    tok_res = request_with_retry(
+        "POST",
         f"https://{domain}/admin/oauth/access_token",
         data={
             "client_id": client_id,
@@ -85,8 +105,10 @@ def resolve_shopify_credentials(env: Dict[str, str]) -> Tuple[str, str, List[str
 
 
 def rest_get(domain: str, token: str, endpoint: str, params: Optional[Dict[str, Any]] = None) -> Tuple[int, Any]:
-    r = requests.get(
-        f"https://{domain}/admin/api/{API_VERSION}/{endpoint.lstrip('/')}",
+    ver = _api_ver()
+    r = request_with_retry(
+        "GET",
+        f"https://{domain}/admin/api/{ver}/{endpoint.lstrip('/')}",
         headers={"X-Shopify-Access-Token": token},
         params=params or {},
         timeout=25,
@@ -97,43 +119,67 @@ def rest_get(domain: str, token: str, endpoint: str, params: Optional[Dict[str, 
         return r.status_code, {"raw_status": r.status_code}
 
 
+def rest_paginate(
+    domain: str,
+    token: str,
+    endpoint: str,
+    result_key: str,
+    params: Optional[Dict[str, Any]] = None,
+    max_pages: int = 20,
+) -> List[Dict[str, Any]]:
+    ver = _api_ver()
+    return shopify_paginate(
+        f"https://{domain}/admin/api/{ver}/{endpoint.lstrip('/')}",
+        headers={"X-Shopify-Access-Token": token},
+        result_key=result_key,
+        params=params or {"limit": 250},
+        max_pages=max_pages,
+    )
+
+
 def graphql_query(domain: str, token: str, query: str, variables: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    for attempt in range(2):
-        try:
-            r = requests.post(
-                f"https://{domain}/admin/api/{API_VERSION}/graphql.json",
-                headers={"X-Shopify-Access-Token": token, "Content-Type": "application/json"},
-                json={"query": query, "variables": variables or {}},
-                timeout=30,
-            )
-            return r.json()
-        except requests.exceptions.RequestException as exc:
-            if attempt == 1:
-                return {"errors": [{"message": str(exc)}]}
-            time.sleep(1)
-    return {}
+    ver = _api_ver()
+    try:
+        r = request_with_retry(
+            "POST",
+            f"https://{domain}/admin/api/{ver}/graphql.json",
+            headers={"X-Shopify-Access-Token": token, "Content-Type": "application/json"},
+            json={"query": query, "variables": variables or {}},
+            timeout=30,
+        )
+        return r.json()
+    except Exception as exc:
+        return {"errors": [{"message": str(exc)}]}
 
 
 def action_verify(domain: str, token: str, scopes: List[str]) -> None:
     code, shop_data = rest_get(domain, token, "shop.json")
     shop = shop_data.get("shop", {}) if isinstance(shop_data, dict) else {}
-    print(f"[OK] Connected Shopify Store: {shop.get('name', domain)} ({domain}) | HTTP {code}")
+    print(f"[OK] Connected Shopify Store: {shop.get('name', domain)} ({domain}) | HTTP {code} | API {_api_ver()}")
     print(f"     Primary Domain: {shop.get('domain')} | Currency: {shop.get('currency')} | Plan: {shop.get('plan_display_name')}")
     print(f"     Granted Scopes ({len(scopes)}): {scopes}")
 
 
 def fetch_all_checkouts_and_orders_non_pii(domain: str, token: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """Fetch non-PII 90d orders and abandoned checkouts across REST + ShopifyQL for apples-to-apples funnel drop-off math."""
-    o_code, o_raw = rest_get(
-        domain,
-        token,
-        "orders.json",
-        {"status": "any", "limit": 250, "fields": "id,created_at,total_price,subtotal_price,financial_status,cancelled_at,shipping_lines,line_items,landing_site,referring_site"},
-    )
-    orders = o_raw.get("orders", []) if (o_code == 200 and isinstance(o_raw, dict)) else []
+    """Fetch paginated non-PII orders and abandoned checkouts across REST + ShopifyQL."""
+    try:
+        orders = rest_paginate(
+            domain,
+            token,
+            "orders.json",
+            result_key="orders",
+            params={
+                "status": "any",
+                "limit": 250,
+                "fields": "id,created_at,total_price,subtotal_price,financial_status,cancelled_at,shipping_lines,line_items,landing_site,referring_site",
+            },
+            max_pages=10,
+        )
+    except Exception:
+        orders = []
+
     existing_ids = {str(o.get("id")) for o in orders if o.get("id")}
 
-    # Supplement with 90-day ShopifyQL orders (matching Shopify's abandoned checkout retention window)
     sq_res = graphql_query(
         domain,
         token,
@@ -147,13 +193,27 @@ def fetch_all_checkouts_and_orders_non_pii(domain: str, token: str) -> Tuple[Lis
             orders.append({"id": oid, "total_price": ts, "subtotal_price": ts, "financial_status": "paid", "cancelled_at": None, "shipping_lines": [], "line_items": []})
             existing_ids.add(oid)
 
-    c_code, c_raw = rest_get(domain, token, "checkouts.json", {"limit": 250, "fields": "id,created_at,total_price,subtotal_price,shipping_line,landing_site"})
-    checkouts = c_raw.get("checkouts", []) if (c_code == 200 and isinstance(c_raw, dict)) else []
+    try:
+        checkouts = rest_paginate(
+            domain,
+            token,
+            "checkouts.json",
+            result_key="checkouts",
+            params={"limit": 250, "fields": "id,created_at,total_price,subtotal_price,shipping_line,landing_site"},
+            max_pages=10,
+        )
+    except Exception:
+        checkouts = []
 
     return orders, checkouts
 
 
-def build_dropoff_markdown_table(orders: List[Dict[str, Any]], checkouts: List[Dict[str, Any]], threshold: Optional[float] = None, cur: Optional[str] = None) -> List[str]:
+def build_dropoff_markdown_table(
+    orders: List[Dict[str, Any]],
+    checkouts: List[Dict[str, Any]],
+    threshold: Optional[float] = None,
+    cur: Optional[str] = None,
+) -> List[str]:
     """Compare completed orders vs. abandoned checkouts below vs. at/above a cart value threshold (non-PII)."""
     env_cur, env_thresh = _currency_cfg()
     cur = cur or env_cur
@@ -187,33 +247,31 @@ def build_dropoff_markdown_table(orders: List[Dict[str, Any]], checkouts: List[D
     ]
 
 
-
 def action_audit_store(domain: str, token: str, scopes: List[str]) -> None:
     cur, thresh = _currency_cfg()
     lines: List[str] = [
         "# Shopify Store, Analytics & Funnel Diagnostic Audit",
-        f"- **Generated:** {datetime.now(IST).strftime('%Y-%m-%d %H:%M IST')}",
-        f"- **Store:** `{domain}`",
+        f"- **Generated:** {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}",
+        f"- **Store:** `{domain}` (API `{_api_ver()}`)",
         f"- **Granted Scopes ({len(scopes)}):** `{', '.join(scopes) or 'none'}`",
         "",
     ]
 
-    # 1. Shop & Shipping / Checkout checks
     _, shop_raw = rest_get(domain, token, "shop.json")
     shop = shop_raw.get("shop", {}) if isinstance(shop_raw, dict) else {}
-    lines.extend([
-        "## 1. Store Configuration",
-        f"- **Name:** {shop.get('name')} (`{shop.get('domain')}`)",
-        f"- **Plan:** {shop.get('plan_display_name')} | **Currency:** {shop.get('currency')} | **IANA TZ:** {shop.get('iana_timezone')}",
-        f"- **Checkout API:** {shop.get('checkout_api_supported')} | **Taxes Included:** {shop.get('taxes_included')}",
-        "",
-    ])
+    lines.extend(
+        [
+            "## 1. Store Configuration",
+            f"- **Name:** {shop.get('name')} (`{shop.get('domain')}`)",
+            f"- **Plan:** {shop.get('plan_display_name')} | **Currency:** {shop.get('currency')} | **IANA TZ:** {shop.get('iana_timezone')}",
+            f"- **Checkout API:** {shop.get('checkout_api_supported')} | **Taxes Included:** {shop.get('taxes_included')}",
+            "",
+        ]
+    )
 
-    # 2. Catalog, Inventory & Pricing Bugs
-    p_code, p_raw = rest_get(domain, token, "products.json", {"limit": 250})
     lines.append("## 2. Live Shopify Product & Pricing Audit")
-    if p_code == 200 and isinstance(p_raw, dict):
-        prods = p_raw.get("products", [])
+    try:
+        prods = rest_paginate(domain, token, "products.json", result_key="products", params={"limit": 250})
         active = [p for p in prods if p.get("status") == "active"]
         draft_or_arch = [p for p in prods if p.get("status") != "active"]
         pricing_bugs = []
@@ -236,11 +294,10 @@ def action_audit_store(domain: str, token: str, scopes: List[str]) -> None:
         lines.append(f"- **Inverted Compare-At Pricing Bugs (`sell > compare_at`):** `{len(pricing_bugs)}`")
         for bug in pricing_bugs[:15]:
             lines.append(f"  - `{bug}`")
-    else:
-        lines.append(f"- Products check skipped/denied (`HTTP {p_code}`: `{str(p_raw)[:180]}`)")
+    except Exception as exc:
+        lines.append(f"- Products check skipped/denied (`{str(exc)[:180]}`)")
     lines.append("")
 
-    # 3. Orders & Abandoned Checkouts (Strictly non-PII aggregate fields only)
     orders, chk = fetch_all_checkouts_and_orders_non_pii(domain, token)
     lines.append("## 3. Orders, Checkout Drop-Off & Non-PII Ad Attribution (Live Shopify Data)")
 
@@ -270,7 +327,7 @@ def action_audit_store(domain: str, token: str, scopes: List[str]) -> None:
         top_skus = sorted(sku_counts.items(), key=lambda x: -x[1])[:8]
         nonzero_ship = [s for s in ship_charges if s > 0]
         avg_aov = (total_rev / len(orders)) if orders else 0.0
-        lines.append(f"- **Orders Inspected (365d Non-PII):** `{len(orders)}` | **Gross Value:** `{cur}{total_rev:,.2f}` | **AOV:** `{cur}{avg_aov:,.2f}`")
+        lines.append(f"- **Orders Inspected (Paginated Non-PII):** `{len(orders)}` | **Gross Value:** `{cur}{total_rev:,.2f}` | **AOV:** `{cur}{avg_aov:,.2f}`")
         lines.append(f"- **Payment Mix:** `{len(paid)}` paid, `{len(pending_cod)}` pending/COD, `{len(cancelled)}` cancelled")
         lines.append(f"- **Shipping Lines Observed:** `{len(ship_charges)}` total (`{len(nonzero_ship)}` with fee > {cur}0; max {cur}{max(ship_charges) if ship_charges else 0:.0f})")
         lines.append(f"- **Non-PII URL Ad Attribution on Orders:** `utm_content={{ad.id}}` on `{utm_content_cnt}` orders | `fbclid` on `{fbclid_cnt}` orders | `utm_source` on `{utm_source_cnt}` orders")
@@ -285,7 +342,6 @@ def action_audit_store(domain: str, token: str, scopes: List[str]) -> None:
         lines.extend(build_dropoff_markdown_table(orders, chk, thresh, cur))
     lines.append("")
 
-    # 4. Aggregate Analytics (ShopifyQL), Shipping Profiles, Discounts, Channels & Tracking
     lines.append("## 4. Funnel Analytics, Shipping Profiles, Discounts & Tracking")
     sql_queries = {
         "30d_sessions_by_source": "FROM sessions SHOW sessions GROUP BY referrer_source SINCE -30d UNTIL today ORDER BY sessions DESC LIMIT 10",
@@ -303,7 +359,10 @@ def action_audit_store(domain: str, token: str, scopes: List[str]) -> None:
         else:
             lines.append(f"- **ShopifyQL `{label}` error/empty:** `{json.dumps(sq or res.get('errors'))[:300]}`")
 
-    infra_gql = graphql_query(domain, token, """
+    infra_gql = graphql_query(
+        domain,
+        token,
+        """
     {
       deliveryProfiles(first: 10) {
         edges {
@@ -347,7 +406,8 @@ def action_audit_store(domain: str, token: str, scopes: List[str]) -> None:
         }
       }
     }
-    """)
+    """,
+    )
     gdata = infra_gql.get("data") or {}
     if infra_gql.get("errors"):
         lines.append(f"- **Store Infra GraphQL Warnings:** `{json.dumps(infra_gql['errors'])[:350]}`")
@@ -357,8 +417,6 @@ def action_audit_store(domain: str, token: str, scopes: List[str]) -> None:
     if gdata.get("discountNodes"):
         discs = [e["node"].get("discount") for e in gdata["discountNodes"].get("edges", [])]
         lines.append(f"- **Discounts ({len(discs)}):** `{json.dumps(discs)[:350]}`")
-    if gdata.get("serverPixel") is not None:
-        lines.append(f"- **App Server Pixel:** `{json.dumps(gdata['serverPixel'])}`")
     if gdata.get("deliveryProfiles"):
         lines.append("- **Delivery / Shipping Rates:**")
         for dp in gdata["deliveryProfiles"].get("edges", []):
@@ -381,6 +439,7 @@ def action_audit_store(domain: str, token: str, scopes: List[str]) -> None:
             ac, asset = rest_get(domain, token, f"themes/{main_theme['id']}/assets.json", {"asset[key]": "layout/theme.liquid"})
             if ac == 200:
                 import re as _re
+
                 liq = (asset.get("asset") or {}).get("value", "")
                 fbq_hits = _re.findall(r"fbq\([^)]*\)", liq)
                 ga_hits = sorted(set(_re.findall(r"(?:G|GTM|AW)-[A-Z0-9]+", liq)))
@@ -411,9 +470,12 @@ def action_upload_file(domain: str, token: str, file_path: str, dry_run: bool = 
       }
     }
     """
-    st_res = graphql_query(domain, token, stage_q, {
-        "input": [{"filename": fname, "mimeType": mime, "fileSize": fsize, "resource": resource, "httpMethod": "POST"}]
-    })
+    st_res = graphql_query(
+        domain,
+        token,
+        stage_q,
+        {"input": [{"filename": fname, "mimeType": mime, "fileSize": fsize, "resource": resource, "httpMethod": "POST"}]},
+    )
     staged = (st_res.get("data") or {}).get("stagedUploadsCreate") or {}
     if staged.get("userErrors"):
         raise RuntimeError(f"Shopify stagedUploadsCreate error: {staged['userErrors']}")
@@ -427,7 +489,7 @@ def action_upload_file(domain: str, token: str, file_path: str, dry_run: bool = 
 
     form_data = {p["name"]: p["value"] for p in target.get("parameters", [])}
     with open(file_path, "rb") as f:
-        up = requests.post(target["url"], data=form_data, files={"file": (fname, f, mime)}, timeout=60)
+        up = request_with_retry("POST", target["url"], data=form_data, files={"file": (fname, f, mime)}, timeout=60)
     if up.status_code >= 400:
         raise RuntimeError(f"Staged binary upload failed ({up.status_code}): {up.text[:200]}")
 
@@ -445,9 +507,7 @@ def action_upload_file(domain: str, token: str, file_path: str, dry_run: bool = 
       }
     }
     """
-    fc_res = graphql_query(domain, token, create_q, {
-        "files": [{"originalSource": target["resourceUrl"], "contentType": resource}]
-    })
+    fc_res = graphql_query(domain, token, create_q, {"files": [{"originalSource": target["resourceUrl"], "contentType": resource}]})
     fc = (fc_res.get("data") or {}).get("fileCreate") or {}
     if fc.get("userErrors"):
         raise RuntimeError(f"Shopify fileCreate error: {fc['userErrors']}")
@@ -484,21 +544,37 @@ def action_upload_file(domain: str, token: str, file_path: str, dry_run: bool = 
 def _strip_html(raw: str) -> str:
     import html as _html
     import re as _re
+
     txt = _re.sub(r"<[^>]+>", " ", raw or "")
     return _re.sub(r"\s+", " ", _html.unescape(txt)).strip()
 
 
 def action_sync_products(domain: str, token: str) -> None:
-    """Sync live Shopify active product catalog into brand/products.json (zero customer data)."""
-    code, raw = rest_get(domain, token, "products.json", {"limit": 250})
-    if code != 200 or not isinstance(raw, dict):
-        raise RuntimeError(f"Shopify products fetch failed (HTTP {code}): {raw}")
+    """Sync paginated live Shopify active product catalog into brand/products.json (using real store domain & preserving unit_economics)."""
+    _, shop_raw = rest_get(domain, token, "shop.json")
+    shop = shop_raw.get("shop", {}) if isinstance(shop_raw, dict) else {}
+    public_domain = (str(shop.get("domain") or "").strip() or domain).replace("https://", "").replace("http://", "").rstrip("/")
 
-    live_prods = [p for p in raw.get("products", []) if p.get("status") == "active"]
+    all_prods = rest_paginate(domain, token, "products.json", result_key="products", params={"limit": 250})
+    live_prods = [p for p in all_prods if p.get("status") == "active"]
+
     prev_handles = set()
+    prev_store_ue: Dict[str, Any] = {}
+    prev_prod_ue: Dict[str, Dict[str, Any]] = {}
+    prev_var_cogs: Dict[str, float] = {}
     if os.path.exists("brand/products.json"):
-        prev = json.load(open("brand/products.json", "r", encoding="utf-8"))
-        prev_handles = {p.get("handle") for p in prev.get("products", [])}
+        with open("brand/products.json", "r", encoding="utf-8") as f:
+            prev = json.load(f)
+        prev_store_ue = prev.get("store_unit_economics") or {}
+        for p in prev.get("products", []):
+            h = p.get("handle")
+            if h:
+                prev_handles.add(h)
+                if p.get("unit_economics"):
+                    prev_prod_ue[h] = p["unit_economics"]
+            for v in p.get("variants", []):
+                if v.get("id") and v.get("cogs") is not None:
+                    prev_var_cogs[str(v["id"])] = float(v["cogs"])
 
     pricing_bugs: List[Dict[str, Any]] = []
     duplicates: List[Dict[str, str]] = []
@@ -521,56 +597,74 @@ def action_sync_products(domain: str, token: str) -> None:
             is_bug = bool(cap is not None and cap < price)
             if is_bug:
                 prod_has_bug = True
-                pricing_bugs.append({
-                    "product": title,
-                    "variant": v.get("title", "Default Title"),
-                    "selling_price": price,
-                    "compare_at_price": cap,
-                    "issue": "Compare at price (MRP) is LOWER than selling price (inverted discount)",
-                })
-            variants_out.append({
+                pricing_bugs.append(
+                    {
+                        "product": title,
+                        "variant": v.get("title", "Default Title"),
+                        "selling_price": price,
+                        "compare_at_price": cap,
+                        "issue": "Compare at price (MRP) is LOWER than selling price (inverted discount)",
+                    }
+                )
+            v_entry: Dict[str, Any] = {
                 "id": v["id"],
                 "title": v.get("title", "Default Title"),
                 "sku": v.get("sku") or None,
                 "price": price,
                 "compare_at_price": cap,
                 "is_pricing_bug": is_bug,
-            })
+            }
+            if str(v["id"]) in prev_var_cogs:
+                v_entry["cogs"] = prev_var_cogs[str(v["id"])]
+            variants_out.append(v_entry)
 
         tags_raw = p.get("tags") or ""
         tags = [t.strip() for t in tags_raw.split(",") if t.strip()] if isinstance(tags_raw, str) else list(tags_raw)
-        out_products.append({
+        prod_obj: Dict[str, Any] = {
             "id": p["id"],
             "title": title,
             "handle": handle,
             "product_type": (p.get("product_type") or "").strip(),
-            "product_url": f"https://example-brand.com/products/{handle}",
+            "product_url": f"https://{public_domain}/products/{handle}",
             "tags": tags,
             "description": _strip_html(p.get("body_html") or ""),
             "variants": variants_out,
             "images": [img.get("src") for img in p.get("images", []) if img.get("src")],
             "is_duplicate_listing": is_dup,
             "has_pricing_bug": prod_has_bug,
-        })
+        }
+        if handle in prev_prod_ue:
+            prod_obj["unit_economics"] = prev_prod_ue[handle]
+        out_products.append(prod_obj)
 
-    out_payload = {
+    out_payload: Dict[str, Any] = {
         "total_products": len(out_products),
         "pricing_bugs_count": len(pricing_bugs),
         "duplicates_count": len(duplicates),
         "pricing_bugs": pricing_bugs,
-        "duplicates": duplicates,
+        "duplicate_groups": duplicates,
+        "store_unit_economics": prev_store_ue
+        or {
+            "gross_margin_pct": 65.0,
+            "default_shipping_cost": 5.0,
+            "target_rto_pct": 10.0,
+            "target_cost_per_chat": 2.5,
+            "min_purchases_for_win": 3,
+            "min_clicks_for_leak": 30,
+        },
         "products": out_products,
     }
     with open("brand/products.json", "w", encoding="utf-8") as f:
         json.dump(out_payload, f, indent=2, ensure_ascii=False)
 
     new_handles = sorted(h for h in handles_all if h not in prev_handles)
-    print(f"[OK] Synced brand/products.json: {len(out_products)} products ({len(pricing_bugs)} pricing bugs, {len(duplicates)} duplicates).")
+    print(f"[OK] Synced brand/products.json from {public_domain}: {len(out_products)} products ({len(pricing_bugs)} pricing bugs, {len(duplicates)} duplicates).")
     print(f"     Newly added SKUs: {new_handles or 'none'}")
 
     wa_path = "brand/whatsapp_repurchase_rules.json"
     if os.path.exists(wa_path):
-        wa_cfg = json.load(open(wa_path, "r", encoding="utf-8"))
+        with open(wa_path, "r", encoding="utf-8") as f:
+            wa_cfg = json.load(f)
         wa_rules = wa_cfg.setdefault("rules", {})
         added_wa = []
         for p in out_products:
@@ -591,10 +685,13 @@ def action_sync_products(domain: str, token: str) -> None:
                     "product_url": p["product_url"],
                 }
                 added_wa.append(h)
+            elif "example-brand.com" in str(wa_rules[h].get("product_url") or ""):
+                wa_rules[h]["product_url"] = p["product_url"]
+                added_wa.append(h)
         if added_wa:
             with open(wa_path, "w", encoding="utf-8") as f:
                 json.dump(wa_cfg, f, indent=2, ensure_ascii=False)
-            print(f"[OK] Added missing SKUs to {wa_path}: {added_wa}")
+            print(f"[OK] Synced SKUs/URLs in {wa_path}: {added_wa}")
 
 
 def action_compare_dropoff(domain: str, token: str, threshold_inr: Optional[float] = None) -> None:
@@ -605,7 +702,7 @@ def action_compare_dropoff(domain: str, token: str, threshold_inr: Optional[floa
 
     lines = [
         f"# Shopify Checkout Drop-Off Comparison (`Threshold: {cur}{thresh:.0f}`)",
-        f"- **Generated:** {datetime.now(IST).strftime('%Y-%m-%d %H:%M IST')}",
+        f"- **Generated:** {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}",
         f"- **Store:** `{domain}`",
         "",
     ]
@@ -616,16 +713,20 @@ def action_compare_dropoff(domain: str, token: str, threshold_inr: Optional[floa
     out_path = "outputs/shopify_dropoff_comparison.md"
     with open(out_path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
-    for l in lines:
-        print(l)
+    for line in lines:
+        print(line)
     print(f"[OK] Saved checkout drop-off comparison -> {out_path}")
 
 
 def main() -> None:
     _, default_thresh = _currency_cfg()
-    parser = argparse.ArgumentParser(description="Shopify Admin API connector, auditor, product syncer, and CDN uploader.")
-    parser.add_argument("--action", required=True, choices=["verify", "audit-store", "compare-dropoff", "sync-products", "upload-file"])
-    parser.add_argument("--threshold", "--threshold-inr", dest="threshold_inr", type=float, default=default_thresh, help=f"Cart value threshold for --action compare-dropoff (default: {default_thresh:g})")
+    parser = argparse.ArgumentParser(description="Shopify Admin API connector, auditor, paginated product syncer, and CDN uploader.")
+    parser.add_argument(
+        "--action",
+        required=True,
+        choices=["verify", "audit-store", "compare-dropoff", "sync-products", "sync-catalog", "upload-file"],
+    )
+    parser.add_argument("--threshold", "--threshold-inr", dest="threshold_inr", type=float, default=default_thresh)
     parser.add_argument("--file-path", default="", help="Local media file path for --action upload-file")
     parser.add_argument("--dry-run", action="store_true", help="Check Shopify upload authorization without creating permanent Files")
     args = parser.parse_args()
@@ -638,7 +739,7 @@ def main() -> None:
         action_audit_store(domain, token, scopes)
     elif args.action == "compare-dropoff":
         action_compare_dropoff(domain, token, threshold_inr=args.threshold_inr)
-    elif args.action == "sync-products":
+    elif args.action in ("sync-products", "sync-catalog"):
         action_sync_products(domain, token)
     elif args.action == "upload-file":
         if not args.file_path:

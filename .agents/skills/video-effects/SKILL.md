@@ -11,6 +11,8 @@ Adapted for **100% Docker-isolated execution** from [`vibha-ramprakash/claude-vi
 - **Security Hardened:** Removed upstream dynamic `exec(open('fx_private.py').read(), globals())`, removed runtime `pip install` from `words.py`, excluded host-mutating `setup.sh`, guarded CLI paths against `ffmpeg` flag injection, and guarded hex color parsing.
 
 > **100% Docker-Only Rule:** Never run `fx.py` or `words.py` directly on the host OS. Every command executes inside `brand-studio-devcontainer:latest`.
+>
+> **Authentic UI & Commercial Audio Compliance:** Simulated UI overlays (`comment-box`, `messages`, `tap`, `profile-wall`, `apple-toggles`) are for illustrative CTA storytelling (e.g. `"Comment SHOP for the link"`) — never fabricate fake customer endorsements, unverified view counts, or deceptive OS notifications in paid ads (FTC / ASCI truth-in-advertising rules). Always verify commercial music/audio licensing before publishing Reels or running paid ads.
 
 ---
 
