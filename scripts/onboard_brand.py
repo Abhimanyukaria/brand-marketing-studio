@@ -107,7 +107,12 @@ def main() -> int:
     parser.add_argument("--brand-name", default="Your Brand", help="Brand display name")
     parser.add_argument("--tagline", default="Clean, High-Performance Everyday Essentials", help="Brand tagline")
     parser.add_argument("--website", default="https://example-brand.com", help="Brand website URL")
-    parser.add_argument("--instagram", default="@your_brand", help="Brand Instagram handle")
+    parser.add_argument("--instagram", default="@your_brand", help="Brand Instagram handle or URL")
+    parser.add_argument("--facebook", default="", help="Brand Facebook page URL")
+    parser.add_argument("--youtube", default="", help="Brand YouTube channel URL")
+    parser.add_argument("--pinterest", default="", help="Brand Pinterest profile URL")
+    parser.add_argument("--linkedin", default="", help="Brand LinkedIn page URL")
+    parser.add_argument("--tiktok", default="", help="Brand TikTok profile URL")
     parser.add_argument("--phone", default="+1 555-010-0000", help="WhatsApp / Customer support phone")
     parser.add_argument("--language", default="English", help="Primary brand language/dialect (e.g., English, Hinglish, Bilingual)")
     parser.add_argument("--signature-symbol", default="", help="Signature brand symbol, seal, or motif description")
@@ -133,6 +138,11 @@ def main() -> int:
         args.tagline = input(f"Tagline [{args.tagline}]: ").strip() or args.tagline
         args.website = input(f"Website URL [{args.website}]: ").strip() or args.website
         args.instagram = input(f"Instagram Handle [{args.instagram}]: ").strip() or args.instagram
+        args.facebook = input("Facebook Page URL (optional): ").strip() or args.facebook
+        args.youtube = input("YouTube Channel URL (optional): ").strip() or args.youtube
+        args.pinterest = input("Pinterest Profile URL (optional): ").strip() or args.pinterest
+        args.linkedin = input("LinkedIn Page URL (optional): ").strip() or args.linkedin
+        args.tiktok = input("TikTok Profile URL (optional): ").strip() or args.tiktok
         args.language = input(f"Primary Language / Dialect [{args.language}]: ").strip() or args.language
         args.signature_symbol = input("Signature Brand Symbol / Seal / Motif (optional): ").strip() or args.signature_symbol
         args.primary_bg = input(f"Primary Dark Color Hex [{args.primary_bg}]: ").strip() or args.primary_bg
@@ -166,6 +176,7 @@ def main() -> int:
         "brand/inputs/whatsapp",
         "ops",
         "outputs",
+        "outputs/onboarding",
         "scratch/.pip-cache",
     ]
     for d in dirs:
@@ -173,12 +184,27 @@ def main() -> int:
 
     tokens_path = ROOT / "brand" / "brand_tokens.json"
     if not tokens_path.exists() or args.reset_brand:
+        ig_handle = args.instagram if args.instagram.startswith("@") else (
+            "@" + args.instagram.rstrip("/").split("/")[-1] if "instagram.com/" in args.instagram else f"@{args.instagram.lstrip('@')}"
+        )
+        ig_url = args.instagram if args.instagram.startswith("http") else f"https://www.instagram.com/{ig_handle.lstrip('@')}"
         tokens = {
             "brand_name": args.brand_name,
             "brand_logotype": args.brand_name,
             "tagline": args.tagline,
             "website": args.website,
-            "instagram_handle": args.instagram,
+            "instagram_handle": ig_handle,
+            "instagram": ig_url,
+            "socials": {
+                "website": args.website,
+                "storefront": args.website,
+                "instagram": ig_url,
+                "facebook": args.facebook,
+                "youtube": args.youtube,
+                "pinterest": args.pinterest,
+                "linkedin": args.linkedin,
+                "tiktok": args.tiktok,
+            },
             "language": args.language,
             "signature_symbol": args.signature_symbol,
             "email": f"hello@{args.website.replace('https://', '').replace('http://', '').strip('/').split('/')[0]}",

@@ -50,7 +50,8 @@ Show a crisp 8-line briefing:
 1. **Local Interactive HQ:** `http://localhost:8765` (plus optional Drive Studio HQ URLs if `ops/drive.json` is configured)
 2. **Open Red Flags** (from `red_flag_watch.py`)
 3. **Pending Approvals & `@Agent` Iterations** (from `ops/approvals.csv` + `ops/feedback_queue.jsonl`)
-4. **Route Choice:**
+4. **Connector Reminder (Boolean Only):** If Meta (`META_ACCESS_TOKEN`) or Shopify (`SHOPIFY_ADMIN_TOKEN` / OAuth) is still unset in `.env` (or listed in `brand/NEXT_SESSION_REMINDERS.md`), show a 1-line reminder that adding them to local `.env` (via `.env.example`, never in chat) unlocks live ad audits, `PAUSED` Meta campaign staging, and Shopify sync.
+5. **Route Choice:**
    - `Review Pending Approvals / Apply HQ Iterations`
    - `Run Pod 1: Strategy Pod` (Research dossier, win/pain synthesis, campaign plan & briefs)
    - `Run Pod 2: Creative Pod` (End-to-end statics, carousels, Reels, voiceover/SRT, blind critic & handoff kits)
